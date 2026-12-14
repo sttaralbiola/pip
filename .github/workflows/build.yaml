@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Generate Android Project Files
         run: |
-          mkdir -p app/src/main/java/com/pip/shizukuenabler app/src/main/res/layout app/src/main/res/values
+          mkdir -p app/src/main/java/com/pip/shizukuenabler app/src/main/res/layout app/src/main/res/values app/src/main/res/drawable
 
           cat << 'EOF' > settings.gradle.kts
           pluginManagement {
@@ -32,7 +32,7 @@ jobs:
               }
           }
 
-          rootProject.name = "ShizukuFloatBubble"
+          rootProject.name = "FloatXShizuku"
           include(":app")
           EOF
 
@@ -64,8 +64,8 @@ jobs:
                   applicationId = "com.pip.shizukuenabler"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 3
-                  versionName = "3.0"
+                  versionCode = 4
+                  versionName = "4.0"
               }
 
               buildTypes {
@@ -106,9 +106,10 @@ jobs:
 
               <application
                   android:allowBackup="true"
+                  android:icon="@drawable/ic_launcher_badge"
                   android:label="@string/app_name"
                   android:supportsRtl="true"
-                  android:theme="@style/Theme.ShizukuPiPEnabler">
+                  android:theme="@style/Theme.FloatX">
 
                   <activity
                       android:name=".MainActivity"
@@ -139,14 +140,104 @@ jobs:
 
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
-              <string name="app_name">Float Bubble (Shizuku)</string>
+              <string name="app_name">FloatX</string>
           </resources>
           EOF
 
           cat << 'EOF' > app/src/main/res/values/themes.xml
           <resources>
-              <style name="Theme.ShizukuPiPEnabler" parent="Theme.Material3.DayNight.NoActionBar" />
+              <style name="Theme.FloatX" parent="Theme.Material3.Dark.NoActionBar">
+                  <item name="android:windowBackground">#0D0F18</item>
+                  <item name="android:statusBarColor">#0D0F18</item>
+                  <item name="android:navigationBarColor">#0D0F18</item>
+                  <item name="colorPrimary">#7C4DFF</item>
+                  <item name="colorSecondary">#00E5FF</item>
+              </style>
           </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_bubble_circle.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android"
+              android:shape="oval">
+              <gradient
+                  android:angle="135"
+                  android:startColor="#7C4DFF"
+                  android:centerColor="#448AFF"
+                  android:endColor="#00E5FF"
+                  android:type="linear" />
+              <stroke
+                  android:width="2dp"
+                  android:color="#CCFFFFFF" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_float_bubble.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="28dp"
+              android:height="28dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#FFFFFF"
+                  android:pathData="M19,11h-8v6h8v-6zM23,19V5c0,-1.1 -0.9,-2 -2,-2H3C1.9,3 1,3.9 1,5v14c0,1.1 0.9,2 2,2h18c1.1,0 2,-0.9 2,-2zM21,19H3V4.97h18V19z" />
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_launcher_badge.xml
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item android:drawable="@drawable/bg_bubble_circle" />
+              <item
+                  android:drawable="@drawable/ic_float_bubble"
+                  android:gravity="center"
+                  android:width="28dp"
+                  android:height="28dp" />
+          </layer-list>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_overlay_panel.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android"
+              android:shape="rectangle">
+              <solid android:color="#F0131624" />
+              <corners android:radius="24dp" />
+              <stroke
+                  android:width="1dp"
+                  android:color="#33FFFFFF" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_pill_button.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android"
+              android:shape="rectangle">
+              <solid android:color="#24FFFFFF" />
+              <corners android:radius="50dp" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_search_pill.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android"
+              android:shape="rectangle">
+              <solid android:color="#191D2E" />
+              <corners android:radius="16dp" />
+              <stroke
+                  android:width="1dp"
+                  android:color="#2A304A" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_app_card.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android"
+              android:shape="rectangle">
+              <solid android:color="#161928" />
+              <corners android:radius="18dp" />
+              <stroke
+                  android:width="1dp"
+                  android:color="#23283F" />
+          </shape>
           EOF
 
           cat << 'EOF' > app/src/main/res/layout/activity_main.xml
@@ -155,15 +246,56 @@ jobs:
               xmlns:app="http://schemas.android.com/apk/res-auto"
               android:layout_width="match_parent"
               android:layout_height="match_parent"
+              android:background="#0D0F18"
               android:orientation="vertical"
               android:padding="16dp">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal"
+                  android:layout_marginBottom="14dp">
+
+                  <ImageView
+                      android:layout_width="42dp"
+                      android:layout_height="42dp"
+                      android:src="@drawable/ic_launcher_badge"
+                      android:contentDescription="FloatX Logo" />
+
+                  <LinearLayout
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:layout_marginStart="12dp"
+                      android:orientation="vertical">
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="FloatX Launcher"
+                          android:textColor="#FFFFFF"
+                          android:textSize="20sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:id="@+id/tvShizukuStatus"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="Checking permissions..."
+                          android:textColor="#A0A8C3"
+                          android:textSize="12sp" />
+                  </LinearLayout>
+              </LinearLayout>
 
               <com.google.android.material.card.MaterialCardView
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_marginBottom="12dp"
-                  app:cardCornerRadius="12dp"
-                  app:cardElevation="2dp">
+                  android:layout_marginBottom="14dp"
+                  app:cardBackgroundColor="#161928"
+                  app:cardCornerRadius="20dp"
+                  app:strokeColor="#2A304A"
+                  app:strokeWidth="1dp">
 
                   <LinearLayout
                       android:layout_width="match_parent"
@@ -171,36 +303,29 @@ jobs:
                       android:orientation="vertical"
                       android:padding="14dp">
 
-                      <TextView
-                          android:id="@+id/tvShizukuStatus"
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:text="Checking permissions..."
-                          android:textSize="15sp"
-                          android:textStyle="bold" />
-
                       <LinearLayout
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
-                          android:layout_marginTop="10dp"
                           android:orientation="horizontal">
 
                           <com.google.android.material.button.MaterialButton
                               android:id="@+id/btnGrantShizuku"
                               android:layout_width="0dp"
-                              android:layout_height="wrap_content"
+                              android:layout_height="46dp"
                               android:layout_weight="1"
                               android:layout_marginEnd="6dp"
-                              android:text="Grant Shizuku" />
+                              android:text="Grant Shizuku"
+                              app:cornerRadius="14dp" />
 
                           <com.google.android.material.button.MaterialButton
                               android:id="@+id/btnOverlayPerm"
                               style="@style/Widget.Material3.Button.TonalButton"
                               android:layout_width="0dp"
-                              android:layout_height="wrap_content"
+                              android:layout_height="46dp"
                               android:layout_weight="1"
                               android:layout_marginStart="6dp"
-                              android:text="Bubble Perm" />
+                              android:text="Bubble Perm"
+                              app:cornerRadius="14dp" />
                       </LinearLayout>
 
                       <LinearLayout
@@ -212,19 +337,24 @@ jobs:
                           <com.google.android.material.button.MaterialButton
                               android:id="@+id/btnStartBubble"
                               android:layout_width="0dp"
-                              android:layout_height="wrap_content"
+                              android:layout_height="48dp"
                               android:layout_weight="1"
                               android:layout_marginEnd="6dp"
-                              android:text="Show Bubble" />
+                              android:backgroundTint="#00B0FF"
+                              android:text="Show Bubble"
+                              android:textColor="#0A0D14"
+                              android:textStyle="bold"
+                              app:cornerRadius="14dp" />
 
                           <com.google.android.material.button.MaterialButton
                               android:id="@+id/btnUnlockFreeform"
                               style="@style/Widget.Material3.Button.TonalButton"
                               android:layout_width="0dp"
-                              android:layout_height="wrap_content"
+                              android:layout_height="48dp"
                               android:layout_weight="1"
                               android:layout_marginStart="6dp"
-                              android:text="Unlock Freeform" />
+                              android:text="Unlock Freeform"
+                              app:cornerRadius="14dp" />
                       </LinearLayout>
                   </LinearLayout>
               </com.google.android.material.card.MaterialCardView>
@@ -232,18 +362,25 @@ jobs:
               <EditText
                   android:id="@+id/etSearch"
                   android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:hint="Search app (e.g. Facebook, TikTok, YouTube)..."
+                  android:layout_height="46dp"
+                  android:background="@drawable/bg_search_pill"
+                  android:hint="Search apps (Facebook, TikTok, YouTube)..."
                   android:inputType="text"
                   android:maxLines="1"
-                  android:padding="10dp" />
+                  android:paddingHorizontal="16dp"
+                  android:textColor="#FFFFFF"
+                  android:textColorHint="#6F7896"
+                  android:textSize="14sp" />
 
               <CheckBox
                   android:id="@+id/cbSystemApps"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
+                  android:layout_marginTop="4dp"
+                  android:layout_marginBottom="4dp"
                   android:checked="true"
-                  android:text="Show System Apps (YouTube, Chrome, etc.)" />
+                  android:text="Show System Apps (YouTube, Chrome, etc.)"
+                  android:textColor="#B8C0D9" />
 
               <androidx.recyclerview.widget.RecyclerView
                   android:id="@+id/recyclerView"
@@ -257,31 +394,34 @@ jobs:
           cat << 'EOF' > app/src/main/res/layout/item_app.xml
           <?xml version="1.0" encoding="utf-8"?>
           <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
               android:layout_width="match_parent"
               android:layout_height="wrap_content"
+              android:layout_marginBottom="8dp"
+              android:background="@drawable/bg_app_card"
               android:gravity="center_vertical"
               android:orientation="horizontal"
-              android:paddingVertical="10dp"
-              android:paddingHorizontal="6dp">
+              android:padding="12dp">
 
               <ImageView
                   android:id="@+id/ivIcon"
-                  android:layout_width="40dp"
-                  android:layout_height="40dp"
+                  android:layout_width="44dp"
+                  android:layout_height="44dp"
                   android:contentDescription="App icon" />
 
               <LinearLayout
                   android:layout_width="0dp"
                   android:layout_height="wrap_content"
                   android:layout_weight="1"
-                  android:layout_marginHorizontal="10dp"
+                  android:layout_marginHorizontal="12dp"
                   android:orientation="vertical">
 
                   <TextView
                       android:id="@+id/tvAppName"
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
-                      android:textSize="14sp"
+                      android:textColor="#FFFFFF"
+                      android:textSize="15sp"
                       android:textStyle="bold"
                       android:maxLines="1"
                       android:ellipsize="end" />
@@ -290,8 +430,8 @@ jobs:
                       android:id="@+id/tvPackageName"
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
+                      android:textColor="#7D86A3"
                       android:textSize="11sp"
-                      android:alpha="0.7"
                       android:maxLines="1"
                       android:ellipsize="end" />
               </LinearLayout>
@@ -300,10 +440,12 @@ jobs:
                   android:id="@+id/btnFloat"
                   style="@style/Widget.Material3.Button.TonalButton"
                   android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
+                  android:layout_height="40dp"
                   android:minWidth="0dp"
-                  android:paddingHorizontal="14dp"
-                  android:text="Float" />
+                  android:paddingHorizontal="16dp"
+                  android:text="Float"
+                  android:textStyle="bold"
+                  app:cornerRadius="20dp" />
 
           </LinearLayout>
           EOF
@@ -311,19 +453,17 @@ jobs:
           cat << 'EOF' > app/src/main/res/layout/overlay_bubble.xml
           <?xml version="1.0" encoding="utf-8"?>
           <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              android:layout_width="56dp"
-              android:layout_height="56dp"
-              android:background="@android:drawable/dialog_holo_dark_frame"
-              android:padding="4dp">
+              android:layout_width="58dp"
+              android:layout_height="58dp"
+              android:background="@drawable/bg_bubble_circle"
+              android:elevation="8dp">
 
-              <TextView
-                  android:layout_width="match_parent"
-                  android:layout_height="match_parent"
-                  android:gravity="center"
-                  android:text="FLOAT"
-                  android:textColor="#FFFFFF"
-                  android:textSize="11sp"
-                  android:textStyle="bold" />
+              <ImageView
+                  android:layout_width="30dp"
+                  android:layout_height="30dp"
+                  android:layout_gravity="center"
+                  android:src="@drawable/ic_float_bubble"
+                  android:contentDescription="Floating Bubble" />
 
           </FrameLayout>
           EOF
@@ -331,24 +471,30 @@ jobs:
           cat << 'EOF' > app/src/main/res/layout/overlay_menu.xml
           <?xml version="1.0" encoding="utf-8"?>
           <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              android:layout_width="300dp"
-              android:layout_height="440dp"
-              android:background="#EE1E1E2E"
+              android:layout_width="320dp"
+              android:layout_height="460dp"
+              android:background="@drawable/bg_overlay_panel"
+              android:elevation="12dp"
               android:orientation="vertical"
-              android:padding="12dp">
+              android:padding="14dp">
 
               <LinearLayout
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
                   android:gravity="center_vertical"
                   android:orientation="horizontal"
-                  android:paddingBottom="8dp">
+                  android:paddingBottom="10dp">
 
                   <Button
                       android:id="@+id/btnOverlayBack"
                       android:layout_width="wrap_content"
-                      android:layout_height="38dp"
+                      android:layout_height="34dp"
+                      android:background="@drawable/bg_pill_button"
+                      android:minWidth="64dp"
+                      android:paddingHorizontal="12dp"
                       android:text="Back"
+                      android:textAllCaps="false"
+                      android:textColor="#FFFFFF"
                       android:textSize="12sp" />
 
                   <TextView
@@ -356,16 +502,21 @@ jobs:
                       android:layout_height="wrap_content"
                       android:layout_weight="1"
                       android:gravity="center"
-                      android:text="Select App"
+                      android:text="Float Apps"
                       android:textColor="#FFFFFF"
-                      android:textSize="15sp"
+                      android:textSize="16sp"
                       android:textStyle="bold" />
 
                   <Button
                       android:id="@+id/btnOverlayClose"
                       android:layout_width="wrap_content"
-                      android:layout_height="38dp"
+                      android:layout_height="34dp"
+                      android:background="@drawable/bg_pill_button"
+                      android:minWidth="64dp"
+                      android:paddingHorizontal="12dp"
                       android:text="Hide"
+                      android:textAllCaps="false"
+                      android:textColor="#FF6E6E"
                       android:textSize="12sp" />
               </LinearLayout>
 
@@ -383,25 +534,24 @@ jobs:
           <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
               android:layout_width="match_parent"
               android:layout_height="wrap_content"
-              android:gravity="center_vertical"
-              android:orientation="horizontal"
-              android:paddingVertical="8dp"
-              android:paddingHorizontal="6dp">
+              android:gravity="center"
+              android:orientation="vertical"
+              android:padding="8dp">
 
               <ImageView
                   android:id="@+id/ivOverlayIcon"
-                  android:layout_width="34dp"
-                  android:layout_height="34dp"
+                  android:layout_width="46dp"
+                  android:layout_height="46dp"
                   android:contentDescription="App icon" />
 
               <TextView
                   android:id="@+id/tvOverlayAppName"
-                  android:layout_width="0dp"
+                  android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_weight="1"
-                  android:layout_marginStart="10dp"
-                  android:textColor="#FFFFFF"
-                  android:textSize="14sp"
+                  android:layout_marginTop="6dp"
+                  android:gravity="center"
+                  android:textColor="#E8ECFA"
+                  android:textSize="11sp"
                   android:maxLines="1"
                   android:ellipsize="end" />
 
@@ -474,14 +624,33 @@ jobs:
                   bottom: Int
               ): Pair<Boolean, String> {
                   if (!hasPermission()) return Pair(false, "Shizuku permission not granted")
-                  val bounds = "$left,$top,$right,$bottom"
-                  val cmd = """
-                      cmd appops set $packageName PICTURE_IN_PICTURE allow
-                      am force-stop $packageName
-                      am start --windowingMode 5 --activity-launch-bounds $bounds -f 0x10000000 -n $componentName
-                  """.trimIndent()
-                  val (code, output) = runShellCommand(cmd)
-                  return Pair(code == 0, output)
+                  val startCmd = "cmd appops set $packageName PICTURE_IN_PICTURE allow; am start --windowingMode 5 -f 0x10000000 -n $componentName"
+                  val (code, output) = runShellCommand(startCmd)
+                  if (code != 0) return Pair(false, output)
+
+                  try {
+                      Thread.sleep(550)
+                  } catch (_: Exception) {}
+
+                  val (_, stackOut) = runShellCommand("am stack list")
+                  val taskId = findTaskIdForPackage(stackOut, packageName)
+                  if (taskId != null) {
+                      runShellCommand("am task resize $taskId $left $top $right $bottom")
+                  }
+                  return Pair(true, output)
+              }
+
+              private fun findTaskIdForPackage(stackOutput: String, packageName: String): String? {
+                  val lines = stackOutput.lines()
+                  val taskIdRegex = Regex("taskId=(\\d+)")
+                  val hashRegex = Regex("#(\\d+)")
+                  for (line in lines) {
+                      if (line.contains(packageName)) {
+                          taskIdRegex.find(line)?.groupValues?.getOrNull(1)?.let { return it }
+                          hashRegex.find(line)?.groupValues?.getOrNull(1)?.let { return it }
+                      }
+                  }
+                  return null
               }
           }
           EOF
@@ -611,7 +780,7 @@ jobs:
           import android.widget.Button
           import android.widget.Toast
           import androidx.core.app.NotificationCompat
-          import androidx.recyclerview.widget.LinearLayoutManager
+          import androidx.recyclerview.widget.GridLayoutManager
           import androidx.recyclerview.widget.RecyclerView
           import java.util.concurrent.Executors
           import kotlin.math.abs
@@ -640,16 +809,16 @@ jobs:
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       val channel = NotificationChannel(
                           channelId,
-                          "Floating Bubble",
+                          "FloatX Bubble",
                           NotificationManager.IMPORTANCE_LOW
                       )
                       val nm = getSystemService(NotificationManager::class.java)
                       nm.createNotificationChannel(channel)
                   }
                   val notification: Notification = NotificationCompat.Builder(this, channelId)
-                      .setContentTitle("Float Bubble Active")
-                      .setContentText("Tap the floating bubble to launch any app.")
-                      .setSmallIcon(android.R.drawable.ic_menu_view)
+                      .setContentTitle("FloatX Bubble Active")
+                      .setContentText("Tap the floating icon to launch any app.")
+                      .setSmallIcon(R.drawable.ic_float_bubble)
                       .build()
                   startForeground(101, notification)
               }
@@ -693,7 +862,7 @@ jobs:
                   ).apply {
                       gravity = Gravity.TOP or Gravity.START
                       x = 30
-                      y = 300
+                      y = 320
                   }
 
                   var initX = 0
@@ -753,7 +922,7 @@ jobs:
                   }
 
                   val rv = view.findViewById<RecyclerView>(R.id.rvOverlayApps)
-                  rv.layoutManager = LinearLayoutManager(this)
+                  rv.layoutManager = GridLayoutManager(this, 3)
                   val adapter = OverlayAppAdapter { appItem ->
                       hideMenu()
                       launchAppFloating(appItem)
@@ -961,7 +1130,7 @@ jobs:
               private fun updateStatus() {
                   val shizukuOk = ShizukuHelper.hasPermission()
                   val overlayOk = Settings.canDrawOverlays(this)
-                  tvShizukuStatus.text = "Shizuku: ${if (shizukuOk) "OK" else "Needed"} | Bubble Perm: ${if (overlayOk) "OK" else "Needed"}"
+                  tvShizukuStatus.text = "Shizuku: ${if (shizukuOk) "OK" else "Needed"}  |  Bubble Perm: ${if (overlayOk) "OK" else "Needed"}"
                   btnGrantShizuku.isEnabled = ShizukuHelper.isShizukuAvailable() && !shizukuOk
                   btnUnlockFreeform.isEnabled = shizukuOk
               }
@@ -973,8 +1142,8 @@ jobs:
                       runOnUiThread {
                           Toast.makeText(
                               this,
-                              if (ok) "Freeform unlocked! Restart phone once if apps still open fullscreen." else "Failed",
-                              Toast.LENGTH_LONG
+                              if (ok) "Freeform unlocked!" else "Failed",
+                              Toast.LENGTH_SHORT
                           ).show()
                       }
                   }
@@ -1061,5 +1230,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ShizukuFloatBubble-debug
+          name: FloatX-Shizuku-debug
           path: app/build/outputs/apk/debug/app-debug.apk
