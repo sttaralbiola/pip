@@ -32,7 +32,7 @@ jobs:
               }
           }
 
-          rootProject.name = "ShizukuFloatLauncher"
+          rootProject.name = "ShizukuFloatBubble"
           include(":app")
           EOF
 
@@ -64,8 +64,8 @@ jobs:
                   applicationId = "com.pip.shizukuenabler"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 2
-                  versionName = "2.0"
+                  versionCode = 3
+                  versionName = "3.0"
               }
 
               buildTypes {
@@ -99,6 +99,10 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
               <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
               <application
                   android:allowBackup="true"
@@ -115,6 +119,12 @@ jobs:
                       </intent-filter>
                   </activity>
 
+                  <service
+                      android:name=".FloatingBubbleService"
+                      android:enabled="true"
+                      android:exported="false"
+                      android:foregroundServiceType="specialUse" />
+
                   <provider
                       android:name="rikka.shizuku.ShizukuProvider"
                       android:authorities="${applicationId}.shizuku"
@@ -129,7 +139,7 @@ jobs:
 
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
-              <string name="app_name">Float &amp; PiP Launcher</string>
+              <string name="app_name">Float Bubble (Shizuku)</string>
           </resources>
           EOF
 
@@ -165,17 +175,9 @@ jobs:
                           android:id="@+id/tvShizukuStatus"
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
-                          android:text="Checking Shizuku..."
+                          android:text="Checking permissions..."
                           android:textSize="15sp"
                           android:textStyle="bold" />
-
-                      <TextView
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="4dp"
-                          android:text="Tap 'Float' on any app to open it immediately as a floating window."
-                          android:textSize="12sp"
-                          android:alpha="0.75" />
 
                       <LinearLayout
                           android:layout_width="match_parent"
@@ -190,6 +192,30 @@ jobs:
                               android:layout_weight="1"
                               android:layout_marginEnd="6dp"
                               android:text="Grant Shizuku" />
+
+                          <com.google.android.material.button.MaterialButton
+                              android:id="@+id/btnOverlayPerm"
+                              style="@style/Widget.Material3.Button.TonalButton"
+                              android:layout_width="0dp"
+                              android:layout_height="wrap_content"
+                              android:layout_weight="1"
+                              android:layout_marginStart="6dp"
+                              android:text="Bubble Perm" />
+                      </LinearLayout>
+
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="8dp"
+                          android:orientation="horizontal">
+
+                          <com.google.android.material.button.MaterialButton
+                              android:id="@+id/btnStartBubble"
+                              android:layout_width="0dp"
+                              android:layout_height="wrap_content"
+                              android:layout_weight="1"
+                              android:layout_marginEnd="6dp"
+                              android:text="Show Bubble" />
 
                           <com.google.android.material.button.MaterialButton
                               android:id="@+id/btnUnlockFreeform"
@@ -207,34 +233,17 @@ jobs:
                   android:id="@+id/etSearch"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:hint="Search app (e.g. YouTube, Facebook)..."
+                  android:hint="Search app (e.g. Facebook, TikTok, YouTube)..."
                   android:inputType="text"
                   android:maxLines="1"
                   android:padding="10dp" />
 
-              <LinearLayout
+              <CheckBox
+                  android:id="@+id/cbSystemApps"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:gravity="center_vertical"
-                  android:orientation="horizontal"
-                  android:layout_marginTop="4dp"
-                  android:layout_marginBottom="8dp">
-
-                  <CheckBox
-                      android:id="@+id/cbSystemApps"
-                      android:layout_width="0dp"
-                      android:layout_height="wrap_content"
-                      android:layout_weight="1"
-                      android:checked="true"
-                      android:text="Show System Apps (YouTube, Chrome)" />
-
-                  <com.google.android.material.button.MaterialButton
-                      android:id="@+id/btnEnableAllPip"
-                      style="@style/Widget.Material3.Button.TextButton"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:text="Allow All PiP" />
-              </LinearLayout>
+                  android:checked="true"
+                  android:text="Show System Apps (YouTube, Chrome, etc.)" />
 
               <androidx.recyclerview.widget.RecyclerView
                   android:id="@+id/recyclerView"
@@ -253,12 +262,12 @@ jobs:
               android:gravity="center_vertical"
               android:orientation="horizontal"
               android:paddingVertical="10dp"
-              android:paddingHorizontal="4dp">
+              android:paddingHorizontal="6dp">
 
               <ImageView
                   android:id="@+id/ivIcon"
-                  android:layout_width="42dp"
-                  android:layout_height="42dp"
+                  android:layout_width="40dp"
+                  android:layout_height="40dp"
                   android:contentDescription="App icon" />
 
               <LinearLayout
@@ -272,7 +281,7 @@ jobs:
                       android:id="@+id/tvAppName"
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
-                      android:textSize="15sp"
+                      android:textSize="14sp"
                       android:textStyle="bold"
                       android:maxLines="1"
                       android:ellipsize="end" />
@@ -295,6 +304,106 @@ jobs:
                   android:minWidth="0dp"
                   android:paddingHorizontal="14dp"
                   android:text="Float" />
+
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/overlay_bubble.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="56dp"
+              android:layout_height="56dp"
+              android:background="@android:drawable/dialog_holo_dark_frame"
+              android:padding="4dp">
+
+              <TextView
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:gravity="center"
+                  android:text="FLOAT"
+                  android:textColor="#FFFFFF"
+                  android:textSize="11sp"
+                  android:textStyle="bold" />
+
+          </FrameLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/overlay_menu.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="300dp"
+              android:layout_height="440dp"
+              android:background="#EE1E1E2E"
+              android:orientation="vertical"
+              android:padding="12dp">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal"
+                  android:paddingBottom="8dp">
+
+                  <Button
+                      android:id="@+id/btnOverlayBack"
+                      android:layout_width="wrap_content"
+                      android:layout_height="38dp"
+                      android:text="Back"
+                      android:textSize="12sp" />
+
+                  <TextView
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:gravity="center"
+                      android:text="Select App"
+                      android:textColor="#FFFFFF"
+                      android:textSize="15sp"
+                      android:textStyle="bold" />
+
+                  <Button
+                      android:id="@+id/btnOverlayClose"
+                      android:layout_width="wrap_content"
+                      android:layout_height="38dp"
+                      android:text="Hide"
+                      android:textSize="12sp" />
+              </LinearLayout>
+
+              <androidx.recyclerview.widget.RecyclerView
+                  android:id="@+id/rvOverlayApps"
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1" />
+
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/item_overlay_app.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:gravity="center_vertical"
+              android:orientation="horizontal"
+              android:paddingVertical="8dp"
+              android:paddingHorizontal="6dp">
+
+              <ImageView
+                  android:id="@+id/ivOverlayIcon"
+                  android:layout_width="34dp"
+                  android:layout_height="34dp"
+                  android:contentDescription="App icon" />
+
+              <TextView
+                  android:id="@+id/tvOverlayAppName"
+                  android:layout_width="0dp"
+                  android:layout_height="wrap_content"
+                  android:layout_weight="1"
+                  android:layout_marginStart="10dp"
+                  android:textColor="#FFFFFF"
+                  android:textSize="14sp"
+                  android:maxLines="1"
+                  android:ellipsize="end" />
 
           </LinearLayout>
           EOF
@@ -356,20 +465,23 @@ jobs:
                   return code == 0
               }
 
-              fun launchInFloatingWindow(packageName: String, componentName: String): Pair<Boolean, String> {
+              fun launchInFloatingWindow(
+                  packageName: String,
+                  componentName: String,
+                  left: Int,
+                  top: Int,
+                  right: Int,
+                  bottom: Int
+              ): Pair<Boolean, String> {
                   if (!hasPermission()) return Pair(false, "Shizuku permission not granted")
-                  val cmd = "cmd appops set $packageName PICTURE_IN_PICTURE allow; am start --windowingMode 5 -f 0x10000000 -n $componentName"
+                  val bounds = "$left,$top,$right,$bottom"
+                  val cmd = """
+                      cmd appops set $packageName PICTURE_IN_PICTURE allow
+                      am force-stop $packageName
+                      am start --windowingMode 5 --activity-launch-bounds $bounds -f 0x10000000 -n $componentName
+                  """.trimIndent()
                   val (code, output) = runShellCommand(cmd)
                   return Pair(code == 0, output)
-              }
-
-              fun enablePipBatch(packageNames: List<String>): Int {
-                  if (!hasPermission() || packageNames.isEmpty()) return 0
-                  val script = packageNames.joinToString("; ") { pkg ->
-                      "cmd appops set $pkg PICTURE_IN_PICTURE allow"
-                  }
-                  val (code, _) = runShellCommand(script)
-                  return if (code == 0) packageNames.size else 0
               }
           }
           EOF
@@ -421,12 +533,8 @@ jobs:
                   holder.ivIcon.setImageDrawable(item.icon)
                   holder.tvAppName.text = item.appName
                   holder.tvPackageName.text = item.packageName
-                  holder.btnFloat.setOnClickListener {
-                      onFloatClick(item)
-                  }
-                  holder.itemView.setOnClickListener {
-                      onFloatClick(item)
-                  }
+                  holder.btnFloat.setOnClickListener { onFloatClick(item) }
+                  holder.itemView.setOnClickListener { onFloatClick(item) }
               }
 
               override fun getItemCount(): Int = items.size
@@ -440,12 +548,289 @@ jobs:
           }
           EOF
 
+          cat << 'EOF' > app/src/main/java/com/pip/shizukuenabler/OverlayAppAdapter.kt
+          package com.pip.shizukuenabler
+
+          import android.view.LayoutInflater
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.ImageView
+          import android.widget.TextView
+          import androidx.recyclerview.widget.RecyclerView
+
+          class OverlayAppAdapter(
+              private val onSelect: (AppItem) -> Unit
+          ) : RecyclerView.Adapter<OverlayAppAdapter.ViewHolder>() {
+
+              private var items: List<AppItem> = emptyList()
+
+              fun submitList(newItems: List<AppItem>) {
+                  items = newItems
+                  notifyDataSetChanged()
+              }
+
+              override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+                  val view = LayoutInflater.from(parent.context)
+                      .inflate(R.layout.item_overlay_app, parent, false)
+                  return ViewHolder(view)
+              }
+
+              override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+                  val item = items[position]
+                  holder.ivIcon.setImageDrawable(item.icon)
+                  holder.tvAppName.text = item.appName
+                  holder.itemView.setOnClickListener { onSelect(item) }
+              }
+
+              override fun getItemCount(): Int = items.size
+
+              class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+                  val ivIcon: ImageView = view.findViewById(R.id.ivOverlayIcon)
+                  val tvAppName: TextView = view.findViewById(R.id.tvOverlayAppName)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/pip/shizukuenabler/FloatingBubbleService.kt
+          package com.pip.shizukuenabler
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.Service
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.graphics.PixelFormat
+          import android.os.Build
+          import android.os.IBinder
+          import android.view.Gravity
+          import android.view.LayoutInflater
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.WindowManager
+          import android.widget.Button
+          import android.widget.Toast
+          import androidx.core.app.NotificationCompat
+          import androidx.recyclerview.widget.LinearLayoutManager
+          import androidx.recyclerview.widget.RecyclerView
+          import java.util.concurrent.Executors
+          import kotlin.math.abs
+
+          class FloatingBubbleService : Service() {
+
+              private lateinit var windowManager: WindowManager
+              private var bubbleView: View? = null
+              private var menuView: View? = null
+              private lateinit var bubbleParams: WindowManager.LayoutParams
+              private val executor = Executors.newSingleThreadExecutor()
+              private var appItems: List<AppItem> = emptyList()
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onCreate() {
+                  super.onCreate()
+                  startForegroundNotification()
+                  windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+                  loadApps()
+                  showBubble()
+              }
+
+              private fun startForegroundNotification() {
+                  val channelId = "float_bubble_channel"
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val channel = NotificationChannel(
+                          channelId,
+                          "Floating Bubble",
+                          NotificationManager.IMPORTANCE_LOW
+                      )
+                      val nm = getSystemService(NotificationManager::class.java)
+                      nm.createNotificationChannel(channel)
+                  }
+                  val notification: Notification = NotificationCompat.Builder(this, channelId)
+                      .setContentTitle("Float Bubble Active")
+                      .setContentText("Tap the floating bubble to launch any app.")
+                      .setSmallIcon(android.R.drawable.ic_menu_view)
+                      .build()
+                  startForeground(101, notification)
+              }
+
+              private fun loadApps() {
+                  executor.execute {
+                      val pm = packageManager
+                      val installed = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                      appItems = installed
+                          .filter { it.packageName != packageName }
+                          .mapNotNull { info ->
+                              val component = pm.getLaunchIntentForPackage(info.packageName)
+                                  ?.component?.flattenToShortString()
+                              if (component == null) null else AppItem(
+                                  appName = pm.getApplicationLabel(info).toString(),
+                                  packageName = info.packageName,
+                                  componentName = component,
+                                  icon = pm.getApplicationIcon(info),
+                                  isSystemApp = false
+                              )
+                          }
+                          .sortedBy { it.appName.lowercase() }
+                  }
+              }
+
+              private fun showBubble() {
+                  if (bubbleView != null) return
+                  bubbleView = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
+                  val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                  } else {
+                      @Suppress("DEPRECATION")
+                      WindowManager.LayoutParams.TYPE_PHONE
+                  }
+                  bubbleParams = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                      PixelFormat.TRANSLUCENT
+                  ).apply {
+                      gravity = Gravity.TOP or Gravity.START
+                      x = 30
+                      y = 300
+                  }
+
+                  var initX = 0
+                  var initY = 0
+                  var initTouchX = 0f
+                  var initTouchY = 0f
+
+                  bubbleView?.setOnTouchListener { _, event ->
+                      when (event.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              initX = bubbleParams.x
+                              initY = bubbleParams.y
+                              initTouchX = event.rawX
+                              initTouchY = event.rawY
+                              true
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              bubbleParams.x = initX + (event.rawX - initTouchX).toInt()
+                              bubbleParams.y = initY + (event.rawY - initTouchY).toInt()
+                              windowManager.updateViewLayout(bubbleView, bubbleParams)
+                              true
+                          }
+                          MotionEvent.ACTION_UP -> {
+                              val dx = abs(event.rawX - initTouchX)
+                              val dy = abs(event.rawY - initTouchY)
+                              if (dx < 15 && dy < 15) {
+                                  toggleMenu()
+                              }
+                              true
+                          }
+                          else -> false
+                      }
+                  }
+                  windowManager.addView(bubbleView, bubbleParams)
+              }
+
+              private fun toggleMenu() {
+                  if (menuView != null) {
+                      hideMenu()
+                      return
+                  }
+                  val view = LayoutInflater.from(this).inflate(R.layout.overlay_menu, null)
+                  val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                  } else {
+                      @Suppress("DEPRECATION")
+                      WindowManager.LayoutParams.TYPE_PHONE
+                  }
+                  val menuParams = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                      PixelFormat.TRANSLUCENT
+                  ).apply {
+                      gravity = Gravity.CENTER
+                  }
+
+                  val rv = view.findViewById<RecyclerView>(R.id.rvOverlayApps)
+                  rv.layoutManager = LinearLayoutManager(this)
+                  val adapter = OverlayAppAdapter { appItem ->
+                      hideMenu()
+                      launchAppFloating(appItem)
+                  }
+                  rv.adapter = adapter
+                  adapter.submitList(appItems)
+
+                  view.findViewById<Button>(R.id.btnOverlayBack).setOnClickListener {
+                      hideMenu()
+                  }
+                  view.findViewById<Button>(R.id.btnOverlayClose).setOnClickListener {
+                      stopSelf()
+                  }
+
+                  menuView = view
+                  windowManager.addView(menuView, menuParams)
+              }
+
+              private fun hideMenu() {
+                  menuView?.let {
+                      try {
+                          windowManager.removeView(it)
+                      } catch (_: Exception) {}
+                  }
+                  menuView = null
+              }
+
+              private fun launchAppFloating(appItem: AppItem) {
+                  val dm = resources.displayMetrics
+                  val left = (dm.widthPixels * 0.08f).toInt()
+                  val top = (dm.heightPixels * 0.14f).toInt()
+                  val right = (dm.widthPixels * 0.92f).toInt()
+                  val bottom = (dm.heightPixels * 0.72f).toInt()
+
+                  executor.execute {
+                      ShizukuHelper.unlockFreeformSupport()
+                      val (ok, output) = ShizukuHelper.launchInFloatingWindow(
+                          appItem.packageName,
+                          appItem.componentName,
+                          left, top, right, bottom
+                      )
+                      if (!ok) {
+                          android.os.Handler(mainLooper).post {
+                              Toast.makeText(
+                                  applicationContext,
+                                  "Failed: $output",
+                                  Toast.LENGTH_SHORT
+                              ).show()
+                          }
+                      }
+                  }
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  hideMenu()
+                  bubbleView?.let {
+                      try {
+                          windowManager.removeView(it)
+                      } catch (_: Exception) {}
+                  }
+                  bubbleView = null
+                  executor.shutdown()
+              }
+          }
+          EOF
+
           cat << 'EOF' > app/src/main/java/com/pip/shizukuenabler/MainActivity.kt
           package com.pip.shizukuenabler
 
+          import android.content.Intent
           import android.content.pm.ApplicationInfo
           import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Build
           import android.os.Bundle
+          import android.provider.Settings
           import android.text.Editable
           import android.text.TextWatcher
           import android.widget.CheckBox
@@ -463,8 +848,9 @@ jobs:
 
               private lateinit var tvShizukuStatus: TextView
               private lateinit var btnGrantShizuku: MaterialButton
+              private lateinit var btnOverlayPerm: MaterialButton
+              private lateinit var btnStartBubble: MaterialButton
               private lateinit var btnUnlockFreeform: MaterialButton
-              private lateinit var btnEnableAllPip: MaterialButton
               private lateinit var etSearch: EditText
               private lateinit var cbSystemApps: CheckBox
               private lateinit var recyclerView: RecyclerView
@@ -477,15 +863,11 @@ jobs:
               private val requestCodeShizuku = 1001
 
               private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-                  runOnUiThread {
-                      updateShizukuStatus()
-                  }
+                  runOnUiThread { updateStatus() }
               }
 
               private val binderDeadListener = Shizuku.OnBinderDeadListener {
-                  runOnUiThread {
-                      updateShizukuStatus()
-                  }
+                  runOnUiThread { updateStatus() }
               }
 
               private val permissionResultListener =
@@ -493,13 +875,10 @@ jobs:
                       if (requestCode == requestCodeShizuku) {
                           runOnUiThread {
                               if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                                  Toast.makeText(this, "Shizuku granted! Unlocking Freeform...", Toast.LENGTH_SHORT).show()
-                                  updateShizukuStatus()
+                                  Toast.makeText(this, "Shizuku granted!", Toast.LENGTH_SHORT).show()
                                   unlockFreeform()
-                              } else {
-                                  Toast.makeText(this, "Shizuku permission denied.", Toast.LENGTH_SHORT).show()
-                                  updateShizukuStatus()
                               }
+                              updateStatus()
                           }
                       }
                   }
@@ -510,15 +889,14 @@ jobs:
 
                   tvShizukuStatus = findViewById(R.id.tvShizukuStatus)
                   btnGrantShizuku = findViewById(R.id.btnGrantShizuku)
+                  btnOverlayPerm = findViewById(R.id.btnOverlayPerm)
+                  btnStartBubble = findViewById(R.id.btnStartBubble)
                   btnUnlockFreeform = findViewById(R.id.btnUnlockFreeform)
-                  btnEnableAllPip = findViewById(R.id.btnEnableAllPip)
                   etSearch = findViewById(R.id.etSearch)
                   cbSystemApps = findViewById(R.id.cbSystemApps)
                   recyclerView = findViewById(R.id.recyclerView)
 
-                  adapter = AppAdapter { appItem ->
-                      launchFloatingApp(appItem)
-                  }
+                  adapter = AppAdapter { appItem -> launchFloatingApp(appItem) }
                   recyclerView.layoutManager = LinearLayoutManager(this)
                   recyclerView.adapter = adapter
 
@@ -527,31 +905,49 @@ jobs:
                   Shizuku.addRequestPermissionResultListener(permissionResultListener)
 
                   btnGrantShizuku.setOnClickListener {
-                      requestShizukuPermission()
+                      if (ShizukuHelper.isShizukuAvailable() && !ShizukuHelper.hasPermission()) {
+                          Shizuku.requestPermission(requestCodeShizuku)
+                      }
                   }
 
-                  btnUnlockFreeform.setOnClickListener {
-                      unlockFreeform()
+                  btnOverlayPerm.setOnClickListener {
+                      val intent = Intent(
+                          Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                          Uri.parse("package:$packageName")
+                      )
+                      startActivity(intent)
                   }
 
-                  btnEnableAllPip.setOnClickListener {
-                      enableAllFilteredPip()
+                  btnStartBubble.setOnClickListener {
+                      if (!Settings.canDrawOverlays(this)) {
+                          Toast.makeText(this, "Allow 'Display over other apps' first!", Toast.LENGTH_SHORT).show()
+                          btnOverlayPerm.performClick()
+                          return@setOnClickListener
+                      }
+                      val svc = Intent(this, FloatingBubbleService::class.java)
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          startForegroundService(svc)
+                      } else {
+                          startService(svc)
+                      }
+                      Toast.makeText(this, "Floating Bubble started!", Toast.LENGTH_SHORT).show()
                   }
 
-                  cbSystemApps.setOnCheckedChangeListener { _, _ ->
-                      applyFilter()
-                  }
-
+                  btnUnlockFreeform.setOnClickListener { unlockFreeform() }
+                  cbSystemApps.setOnCheckedChangeListener { _, _ -> applyFilter() }
                   etSearch.addTextChangedListener(object : TextWatcher {
                       override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                          applyFilter()
-                      }
+                      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { applyFilter() }
                       override fun afterTextChanged(s: Editable?) {}
                   })
 
-                  updateShizukuStatus()
+                  updateStatus()
                   loadLaunchableApps()
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  updateStatus()
               }
 
               override fun onDestroy() {
@@ -562,54 +958,24 @@ jobs:
                   executor.shutdown()
               }
 
-              private fun updateShizukuStatus() {
-                  when {
-                      !ShizukuHelper.isShizukuAvailable() -> {
-                          tvShizukuStatus.text = "Shizuku: Not Running (Start Shizuku first)"
-                          btnGrantShizuku.isEnabled = false
-                          btnUnlockFreeform.isEnabled = false
-                          btnEnableAllPip.isEnabled = false
-                      }
-                      !ShizukuHelper.hasPermission() -> {
-                          tvShizukuStatus.text = "Shizuku: Running (Tap Grant Shizuku)"
-                          btnGrantShizuku.isEnabled = true
-                          btnUnlockFreeform.isEnabled = false
-                          btnEnableAllPip.isEnabled = false
-                      }
-                      else -> {
-                          tvShizukuStatus.text = "Shizuku: Ready (Tap any app to Float)"
-                          btnGrantShizuku.isEnabled = false
-                          btnUnlockFreeform.isEnabled = true
-                          btnEnableAllPip.isEnabled = true
-                      }
-                  }
-              }
-
-              private fun requestShizukuPermission() {
-                  if (!ShizukuHelper.isShizukuAvailable()) {
-                      Toast.makeText(this, "Start Shizuku first!", Toast.LENGTH_SHORT).show()
-                      return
-                  }
-                  if (ShizukuHelper.hasPermission()) {
-                      updateShizukuStatus()
-                      return
-                  }
-                  Shizuku.requestPermission(requestCodeShizuku)
+              private fun updateStatus() {
+                  val shizukuOk = ShizukuHelper.hasPermission()
+                  val overlayOk = Settings.canDrawOverlays(this)
+                  tvShizukuStatus.text = "Shizuku: ${if (shizukuOk) "OK" else "Needed"} | Bubble Perm: ${if (overlayOk) "OK" else "Needed"}"
+                  btnGrantShizuku.isEnabled = ShizukuHelper.isShizukuAvailable() && !shizukuOk
+                  btnUnlockFreeform.isEnabled = shizukuOk
               }
 
               private fun unlockFreeform() {
-                  if (!ShizukuHelper.hasPermission()) {
-                      Toast.makeText(this, "Grant Shizuku first!", Toast.LENGTH_SHORT).show()
-                      return
-                  }
+                  if (!ShizukuHelper.hasPermission()) return
                   executor.execute {
                       val ok = ShizukuHelper.unlockFreeformSupport()
                       runOnUiThread {
-                          if (ok) {
-                              Toast.makeText(this, "Freeform & multi-window unlocked!", Toast.LENGTH_SHORT).show()
-                          } else {
-                              Toast.makeText(this, "Failed to unlock freeform.", Toast.LENGTH_SHORT).show()
-                          }
+                          Toast.makeText(
+                              this,
+                              if (ok) "Freeform unlocked! Restart phone once if apps still open fullscreen." else "Failed",
+                              Toast.LENGTH_LONG
+                          ).show()
                       }
                   }
               }
@@ -621,20 +987,15 @@ jobs:
                       val list = installed
                           .filter { it.packageName != packageName }
                           .mapNotNull { info ->
-                              val launchIntent = pm.getLaunchIntentForPackage(info.packageName)
-                              val component = launchIntent?.component?.flattenToShortString()
-                              if (component == null) {
-                                  null
-                              } else {
-                                  val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                                  AppItem(
-                                      appName = pm.getApplicationLabel(info).toString(),
-                                      packageName = info.packageName,
-                                      componentName = component,
-                                      icon = pm.getApplicationIcon(info),
-                                      isSystemApp = isSystem
-                                  )
-                              }
+                              val component = pm.getLaunchIntentForPackage(info.packageName)
+                                  ?.component?.flattenToShortString()
+                              if (component == null) null else AppItem(
+                                  appName = pm.getApplicationLabel(info).toString(),
+                                  packageName = info.packageName,
+                                  componentName = component,
+                                  icon = pm.getApplicationIcon(info),
+                                  isSystemApp = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                              )
                           }
                           .sortedBy { it.appName.lowercase() }
 
@@ -648,56 +1009,35 @@ jobs:
               private fun applyFilter() {
                   val query = etSearch.text.toString().trim().lowercase()
                   val showSystem = cbSystemApps.isChecked
-
                   filteredApps = allApps.filter { app ->
-                      val matchesSystem = showSystem || !app.isSystemApp
-                      val matchesQuery = query.isEmpty() ||
-                          app.appName.lowercase().contains(query) ||
-                          app.packageName.lowercase().contains(query)
-                      matchesSystem && matchesQuery
+                      (showSystem || !app.isSystemApp) &&
+                          (query.isEmpty() || app.appName.lowercase().contains(query) || app.packageName.lowercase().contains(query))
                   }
                   adapter.submitList(filteredApps)
               }
 
               private fun launchFloatingApp(appItem: AppItem) {
                   if (!ShizukuHelper.hasPermission()) {
-                      Toast.makeText(this, "Grant Shizuku permission first!", Toast.LENGTH_SHORT).show()
+                      Toast.makeText(this, "Grant Shizuku first!", Toast.LENGTH_SHORT).show()
                       return
                   }
+                  val dm = resources.displayMetrics
+                  val left = (dm.widthPixels * 0.08f).toInt()
+                  val top = (dm.heightPixels * 0.14f).toInt()
+                  val right = (dm.widthPixels * 0.92f).toInt()
+                  val bottom = (dm.heightPixels * 0.72f).toInt()
+
                   executor.execute {
                       ShizukuHelper.unlockFreeformSupport()
                       val (ok, output) = ShizukuHelper.launchInFloatingWindow(
                           appItem.packageName,
-                          appItem.componentName
+                          appItem.componentName,
+                          left, top, right, bottom
                       )
                       runOnUiThread {
                           if (!ok) {
-                              Toast.makeText(
-                                  this,
-                                  "Could not float ${appItem.appName}: $output",
-                                  Toast.LENGTH_LONG
-                              ).show()
+                              Toast.makeText(this, "Failed: $output", Toast.LENGTH_LONG).show()
                           }
-                      }
-                  }
-              }
-
-              private fun enableAllFilteredPip() {
-                  if (!ShizukuHelper.hasPermission()) {
-                      Toast.makeText(this, "Grant Shizuku permission first!", Toast.LENGTH_SHORT).show()
-                      return
-                  }
-                  val targets = filteredApps.map { it.packageName }
-                  if (targets.isEmpty()) return
-
-                  executor.execute {
-                      val count = ShizukuHelper.enablePipBatch(targets)
-                      runOnUiThread {
-                          Toast.makeText(
-                              this,
-                              if (count > 0) "Allowed PiP for $count apps!" else "Failed.",
-                              Toast.LENGTH_SHORT
-                          ).show()
                       }
                   }
               }
@@ -721,5 +1061,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ShizukuFloatLauncher-debug
+          name: ShizukuFloatBubble-debug
           path: app/build/outputs/apk/debug/app-debug.apk
