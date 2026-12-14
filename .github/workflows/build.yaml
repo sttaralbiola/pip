@@ -12,7 +12,11 @@ jobs:
     steps:
       - name: Generate Android Project Files
         run: |
-          mkdir -p app/src/main/java/com/pip/shizukuenabler app/src/main/res/layout app/src/main/res/values app/src/main/res/drawable
+          mkdir -p app/src/main/java/com/pip/shizukuenabler \
+                   app/src/main/aidl/com/pip/shizukuenabler \
+                   app/src/main/res/layout \
+                   app/src/main/res/values \
+                   app/src/main/res/drawable
 
           cat << 'EOF' > settings.gradle.kts
           pluginManagement {
@@ -32,7 +36,7 @@ jobs:
               }
           }
 
-          rootProject.name = "FloatXShizuku"
+          rootProject.name = "FloatXVirtualScreen"
           include(":app")
           EOF
 
@@ -64,8 +68,12 @@ jobs:
                   applicationId = "com.pip.shizukuenabler"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 4
-                  versionName = "4.0"
+                  versionCode = 5
+                  versionName = "5.0"
+              }
+
+              buildFeatures {
+                  aidl = true
               }
 
               buildTypes {
@@ -138,6 +146,22 @@ jobs:
           </manifest>
           EOF
 
+          cat << 'EOF' > app/src/main/aidl/com/pip/shizukuenabler/IVirtualScreenService.aidl
+          package com.pip.shizukuenabler;
+
+          import android.view.Surface;
+          import android.view.MotionEvent;
+
+          interface IVirtualScreenService {
+              int createVirtualDisplay(String name, int width, int height, int dpi, in Surface surface);
+              void destroyVirtualDisplay();
+              void injectTouch(in MotionEvent event);
+              boolean launchApp(String componentName, int displayId);
+              void sendBackKey(int displayId);
+              void destroy();
+          }
+          EOF
+
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
               <string name="app_name">FloatX</string>
@@ -199,11 +223,11 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android"
               android:shape="rectangle">
-              <solid android:color="#F0131624" />
-              <corners android:radius="24dp" />
+              <solid android:color="#F2131624" />
+              <corners android:radius="22dp" />
               <stroke
-                  android:width="1dp"
-                  android:color="#33FFFFFF" />
+                  android:width="1.5dp"
+                  android:color="#447C4DFF" />
           </shape>
           EOF
 
@@ -211,7 +235,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android"
               android:shape="rectangle">
-              <solid android:color="#24FFFFFF" />
+              <solid android:color="#28FFFFFF" />
               <corners android:radius="50dp" />
           </shape>
           EOF
@@ -273,7 +297,7 @@ jobs:
                       <TextView
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
-                          android:text="FloatX Launcher"
+                          android:text="FloatX Virtual Screen"
                           android:textColor="#FFFFFF"
                           android:textSize="20sp"
                           android:textStyle="bold" />
@@ -328,34 +352,16 @@ jobs:
                               app:cornerRadius="14dp" />
                       </LinearLayout>
 
-                      <LinearLayout
+                      <com.google.android.material.button.MaterialButton
+                          android:id="@+id/btnStartBubble"
                           android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
+                          android:layout_height="48dp"
                           android:layout_marginTop="8dp"
-                          android:orientation="horizontal">
-
-                          <com.google.android.material.button.MaterialButton
-                              android:id="@+id/btnStartBubble"
-                              android:layout_width="0dp"
-                              android:layout_height="48dp"
-                              android:layout_weight="1"
-                              android:layout_marginEnd="6dp"
-                              android:backgroundTint="#00B0FF"
-                              android:text="Show Bubble"
-                              android:textColor="#0A0D14"
-                              android:textStyle="bold"
-                              app:cornerRadius="14dp" />
-
-                          <com.google.android.material.button.MaterialButton
-                              android:id="@+id/btnUnlockFreeform"
-                              style="@style/Widget.Material3.Button.TonalButton"
-                              android:layout_width="0dp"
-                              android:layout_height="48dp"
-                              android:layout_weight="1"
-                              android:layout_marginStart="6dp"
-                              android:text="Unlock Freeform"
-                              app:cornerRadius="14dp" />
-                      </LinearLayout>
+                          android:backgroundTint="#00E5FF"
+                          android:text="Show Floating Bubble"
+                          android:textColor="#0A0D14"
+                          android:textStyle="bold"
+                          app:cornerRadius="14dp" />
                   </LinearLayout>
               </com.google.android.material.card.MaterialCardView>
 
@@ -558,13 +564,167 @@ jobs:
           </LinearLayout>
           EOF
 
+          cat << 'EOF' > app/src/main/res/layout/overlay_virtual_window.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="280dp"
+              android:layout_height="500dp"
+              android:background="@drawable/bg_overlay_panel"
+              android:elevation="16dp"
+              android:orientation="vertical"
+              android:padding="8dp">
+
+              <LinearLayout
+                  android:id="@+id/llWindowDragBar"
+                  android:layout_width="match_parent"
+                  android:layout_height="38dp"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal"
+                  android:paddingHorizontal="6dp">
+
+                  <Button
+                      android:id="@+id/btnWinBack"
+                      android:layout_width="wrap_content"
+                      android:layout_height="30dp"
+                      android:background="@drawable/bg_pill_button"
+                      android:minWidth="52dp"
+                      android:paddingHorizontal="10dp"
+                      android:text="Back"
+                      android:textAllCaps="false"
+                      android:textColor="#FFFFFF"
+                      android:textSize="11sp" />
+
+                  <TextView
+                      android:id="@+id/tvWinTitle"
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:gravity="center"
+                      android:paddingHorizontal="6dp"
+                      android:text="Floating App"
+                      android:textColor="#FFFFFF"
+                      android:textSize="13sp"
+                      android:textStyle="bold"
+                      android:maxLines="1"
+                      android:ellipsize="end" />
+
+                  <Button
+                      android:id="@+id/btnWinClose"
+                      android:layout_width="wrap_content"
+                      android:layout_height="30dp"
+                      android:background="@drawable/bg_pill_button"
+                      android:minWidth="46dp"
+                      android:paddingHorizontal="10dp"
+                      android:text="X"
+                      android:textAllCaps="false"
+                      android:textColor="#FF6E6E"
+                      android:textSize="11sp" />
+              </LinearLayout>
+
+              <TextureView
+                  android:id="@+id/textureVirtualScreen"
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_marginTop="4dp"
+                  android:layout_weight="1" />
+
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/pip/shizukuenabler/VirtualScreenUserService.kt
+          package com.pip.shizukuenabler
+
+          import android.content.Context
+          import android.hardware.display.DisplayManager
+          import android.hardware.display.VirtualDisplay
+          import android.hardware.input.InputManager
+          import android.view.InputEvent
+          import android.view.MotionEvent
+          import android.view.Surface
+          import kotlin.system.exitProcess
+
+          class VirtualScreenUserService(private val context: Context) : IVirtualScreenService.Stub() {
+
+              private var virtualDisplay: VirtualDisplay? = null
+              private var currentDisplayId: Int = -1
+
+              override fun createVirtualDisplay(
+                  name: String,
+                  width: Int,
+                  height: Int,
+                  dpi: Int,
+                  surface: Surface
+              ): Int {
+                  destroyVirtualDisplay()
+                  val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+                  val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                      DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                  virtualDisplay = try {
+                      dm.createVirtualDisplay(name, width, height, dpi, surface, flags)
+                  } catch (_: Exception) {
+                      dm.createVirtualDisplay(name, width, height, dpi, surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC)
+                  }
+                  currentDisplayId = virtualDisplay?.display?.displayId ?: -1
+                  return currentDisplayId
+              }
+
+              override fun destroyVirtualDisplay() {
+                  try {
+                      virtualDisplay?.release()
+                  } catch (_: Exception) {}
+                  virtualDisplay = null
+                  currentDisplayId = -1
+              }
+
+              override fun injectTouch(event: MotionEvent) {
+                  if (currentDisplayId < 0) return
+                  try {
+                      val setDisplayId = MotionEvent::class.java.getMethod(
+                          "setDisplayId",
+                          Int::class.javaPrimitiveType
+                      )
+                      setDisplayId.invoke(event, currentDisplayId)
+
+                      val getInstance = InputManager::class.java.getMethod("getInstance")
+                      val im = getInstance.invoke(null) as InputManager
+                      val injectMethod = InputManager::class.java.getMethod(
+                          "injectInputEvent",
+                          InputEvent::class.java,
+                          Int::class.javaPrimitiveType
+                      )
+                      injectMethod.invoke(im, event, 0)
+                  } catch (_: Exception) {}
+              }
+
+              override fun launchApp(componentName: String, displayId: Int): Boolean {
+                  return try {
+                      val proc = Runtime.getRuntime().exec(
+                          arrayOf("sh", "-c", "am start --display $displayId -f 0x10000000 -n $componentName")
+                      )
+                      proc.waitFor() == 0
+                  } catch (_: Exception) {
+                      false
+                  }
+              }
+
+              override fun sendBackKey(displayId: Int) {
+                  try {
+                      Runtime.getRuntime().exec(arrayOf("sh", "-c", "input -d $displayId keyevent 4"))
+                  } catch (_: Exception) {}
+              }
+
+              override fun destroy() {
+                  destroyVirtualDisplay()
+                  exitProcess(0)
+              }
+          }
+          EOF
+
           cat << 'EOF' > app/src/main/java/com/pip/shizukuenabler/ShizukuHelper.kt
           package com.pip.shizukuenabler
 
           import android.content.pm.PackageManager
           import rikka.shizuku.Shizuku
-          import java.io.BufferedReader
-          import java.io.InputStreamReader
 
           object ShizukuHelper {
 
@@ -582,75 +742,6 @@ jobs:
                   } catch (_: Exception) {
                       false
                   }
-              }
-
-              fun runShellCommand(command: String): Pair<Int, String> {
-                  return try {
-                      val method = Shizuku::class.java.getDeclaredMethod(
-                          "newProcess",
-                          Array<String>::class.java,
-                          Array<String>::class.java,
-                          String::class.java
-                      )
-                      method.isAccessible = true
-                      val process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
-                      val stdout = BufferedReader(InputStreamReader(process.inputStream)).readText()
-                      val stderr = BufferedReader(InputStreamReader(process.errorStream)).readText()
-                      val exitCode = process.waitFor()
-                      val output = (stdout + "\n" + stderr).trim()
-                      Pair(exitCode, output)
-                  } catch (e: Exception) {
-                      Pair(-1, e.message ?: "Command failed")
-                  }
-              }
-
-              fun unlockFreeformSupport(): Boolean {
-                  if (!hasPermission()) return false
-                  val cmd = listOf(
-                      "settings put global enable_freeform_support 1",
-                      "settings put global force_resizable_activities 1",
-                      "settings put global enable_non_resizable_multi_window 1"
-                  ).joinToString("; ")
-                  val (code, _) = runShellCommand(cmd)
-                  return code == 0
-              }
-
-              fun launchInFloatingWindow(
-                  packageName: String,
-                  componentName: String,
-                  left: Int,
-                  top: Int,
-                  right: Int,
-                  bottom: Int
-              ): Pair<Boolean, String> {
-                  if (!hasPermission()) return Pair(false, "Shizuku permission not granted")
-                  val startCmd = "cmd appops set $packageName PICTURE_IN_PICTURE allow; am start --windowingMode 5 -f 0x10000000 -n $componentName"
-                  val (code, output) = runShellCommand(startCmd)
-                  if (code != 0) return Pair(false, output)
-
-                  try {
-                      Thread.sleep(550)
-                  } catch (_: Exception) {}
-
-                  val (_, stackOut) = runShellCommand("am stack list")
-                  val taskId = findTaskIdForPackage(stackOut, packageName)
-                  if (taskId != null) {
-                      runShellCommand("am task resize $taskId $left $top $right $bottom")
-                  }
-                  return Pair(true, output)
-              }
-
-              private fun findTaskIdForPackage(stackOutput: String, packageName: String): String? {
-                  val lines = stackOutput.lines()
-                  val taskIdRegex = Regex("taskId=(\\d+)")
-                  val hashRegex = Regex("#(\\d+)")
-                  for (line in lines) {
-                      if (line.contains(packageName)) {
-                          taskIdRegex.find(line)?.groupValues?.getOrNull(1)?.let { return it }
-                          hashRegex.find(line)?.groupValues?.getOrNull(1)?.let { return it }
-                      }
-                  }
-                  return null
               }
           }
           EOF
@@ -767,32 +858,85 @@ jobs:
           import android.app.NotificationChannel
           import android.app.NotificationManager
           import android.app.Service
+          import android.content.ComponentName
           import android.content.Intent
+          import android.content.ServiceConnection
           import android.content.pm.PackageManager
+          import android.graphics.Matrix
           import android.graphics.PixelFormat
+          import android.graphics.SurfaceTexture
           import android.os.Build
           import android.os.IBinder
           import android.view.Gravity
           import android.view.LayoutInflater
           import android.view.MotionEvent
+          import android.view.Surface
+          import android.view.TextureView
           import android.view.View
           import android.view.WindowManager
           import android.widget.Button
+          import android.widget.TextView
           import android.widget.Toast
           import androidx.core.app.NotificationCompat
           import androidx.recyclerview.widget.GridLayoutManager
           import androidx.recyclerview.widget.RecyclerView
+          import rikka.shizuku.Shizuku
           import java.util.concurrent.Executors
           import kotlin.math.abs
 
           class FloatingBubbleService : Service() {
 
+              companion object {
+                  const val ACTION_LAUNCH_APP = "com.pip.shizukuenabler.LAUNCH_APP"
+                  const val EXTRA_APP_NAME = "app_name"
+                  const val EXTRA_COMPONENT = "component"
+              }
+
               private lateinit var windowManager: WindowManager
               private var bubbleView: View? = null
               private var menuView: View? = null
+              private var virtualWindowView: View? = null
               private lateinit var bubbleParams: WindowManager.LayoutParams
               private val executor = Executors.newSingleThreadExecutor()
               private var appItems: List<AppItem> = emptyList()
+
+              private var virtualService: IVirtualScreenService? = null
+              private var activeDisplayId: Int = -1
+              private var pendingAppName: String? = null
+              private var pendingComponent: String? = null
+
+              private val virtualWidth = 540
+              private val virtualHeight = 900
+              private val virtualDpi = 240
+
+              private val userServiceConnection = object : ServiceConnection {
+                  override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                      virtualService = IVirtualScreenService.Stub.asInterface(service)
+                      val appName = pendingAppName
+                      val comp = pendingComponent
+                      if (appName != null && comp != null) {
+                          pendingAppName = null
+                          pendingComponent = null
+                          android.os.Handler(mainLooper).post {
+                              openVirtualWindow(appName, comp)
+                          }
+                      }
+                  }
+
+                  override fun onServiceDisconnected(name: ComponentName?) {
+                      virtualService = null
+                      activeDisplayId = -1
+                  }
+              }
+
+              private fun userServiceArgs(): Shizuku.UserServiceArgs {
+                  return Shizuku.UserServiceArgs(
+                      ComponentName(packageName, VirtualScreenUserService::class.java.name)
+                  )
+                      .daemon(false)
+                      .processNameSuffix("vscreen")
+                      .version(5)
+              }
 
               override fun onBind(intent: Intent?): IBinder? = null
 
@@ -802,6 +946,26 @@ jobs:
                   windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
                   loadApps()
                   showBubble()
+                  bindVirtualService()
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  if (intent?.action == ACTION_LAUNCH_APP) {
+                      val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: "App"
+                      val comp = intent.getStringExtra(EXTRA_COMPONENT)
+                      if (comp != null) {
+                          launchVirtualApp(appName, comp)
+                      }
+                  }
+                  return START_STICKY
+              }
+
+              private fun bindVirtualService() {
+                  if (ShizukuHelper.hasPermission()) {
+                      try {
+                          Shizuku.bindUserService(userServiceArgs(), userServiceConnection)
+                      } catch (_: Exception) {}
+                  }
               }
 
               private fun startForegroundNotification() {
@@ -809,7 +973,7 @@ jobs:
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       val channel = NotificationChannel(
                           channelId,
-                          "FloatX Bubble",
+                          "FloatX Virtual Screen",
                           NotificationManager.IMPORTANCE_LOW
                       )
                       val nm = getSystemService(NotificationManager::class.java)
@@ -844,19 +1008,22 @@ jobs:
                   }
               }
 
-              private fun showBubble() {
-                  if (bubbleView != null) return
-                  bubbleView = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
-                  val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+              private fun overlayWindowType(): Int {
+                  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                   } else {
                       @Suppress("DEPRECATION")
                       WindowManager.LayoutParams.TYPE_PHONE
                   }
+              }
+
+              private fun showBubble() {
+                  if (bubbleView != null) return
+                  bubbleView = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
                   bubbleParams = WindowManager.LayoutParams(
                       WindowManager.LayoutParams.WRAP_CONTENT,
                       WindowManager.LayoutParams.WRAP_CONTENT,
-                      overlayType,
+                      overlayWindowType(),
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                       PixelFormat.TRANSLUCENT
                   ).apply {
@@ -905,16 +1072,10 @@ jobs:
                       return
                   }
                   val view = LayoutInflater.from(this).inflate(R.layout.overlay_menu, null)
-                  val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                  } else {
-                      @Suppress("DEPRECATION")
-                      WindowManager.LayoutParams.TYPE_PHONE
-                  }
                   val menuParams = WindowManager.LayoutParams(
                       WindowManager.LayoutParams.WRAP_CONTENT,
                       WindowManager.LayoutParams.WRAP_CONTENT,
-                      overlayType,
+                      overlayWindowType(),
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                       PixelFormat.TRANSLUCENT
                   ).apply {
@@ -925,17 +1086,13 @@ jobs:
                   rv.layoutManager = GridLayoutManager(this, 3)
                   val adapter = OverlayAppAdapter { appItem ->
                       hideMenu()
-                      launchAppFloating(appItem)
+                      launchVirtualApp(appItem.appName, appItem.componentName)
                   }
                   rv.adapter = adapter
                   adapter.submitList(appItems)
 
-                  view.findViewById<Button>(R.id.btnOverlayBack).setOnClickListener {
-                      hideMenu()
-                  }
-                  view.findViewById<Button>(R.id.btnOverlayClose).setOnClickListener {
-                      stopSelf()
-                  }
+                  view.findViewById<Button>(R.id.btnOverlayBack).setOnClickListener { hideMenu() }
+                  view.findViewById<Button>(R.id.btnOverlayClose).setOnClickListener { stopSelf() }
 
                   menuView = view
                   windowManager.addView(menuView, menuParams)
@@ -943,48 +1100,151 @@ jobs:
 
               private fun hideMenu() {
                   menuView?.let {
-                      try {
-                          windowManager.removeView(it)
-                      } catch (_: Exception) {}
+                      try { windowManager.removeView(it) } catch (_: Exception) {}
                   }
                   menuView = null
               }
 
-              private fun launchAppFloating(appItem: AppItem) {
-                  val dm = resources.displayMetrics
-                  val left = (dm.widthPixels * 0.08f).toInt()
-                  val top = (dm.heightPixels * 0.14f).toInt()
-                  val right = (dm.widthPixels * 0.92f).toInt()
-                  val bottom = (dm.heightPixels * 0.72f).toInt()
+              private fun launchVirtualApp(appName: String, componentName: String) {
+                  if (!ShizukuHelper.hasPermission()) {
+                      Toast.makeText(this, "Grant Shizuku first!", Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  if (virtualService == null) {
+                      pendingAppName = appName
+                      pendingComponent = componentName
+                      bindVirtualService()
+                      Toast.makeText(this, "Starting Virtual Screen...", Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  openVirtualWindow(appName, componentName)
+              }
 
-                  executor.execute {
-                      ShizukuHelper.unlockFreeformSupport()
-                      val (ok, output) = ShizukuHelper.launchInFloatingWindow(
-                          appItem.packageName,
-                          appItem.componentName,
-                          left, top, right, bottom
-                      )
-                      if (!ok) {
-                          android.os.Handler(mainLooper).post {
-                              Toast.makeText(
-                                  applicationContext,
-                                  "Failed: $output",
-                                  Toast.LENGTH_SHORT
-                              ).show()
+              private fun openVirtualWindow(appName: String, componentName: String) {
+                  closeVirtualWindow()
+                  val view = LayoutInflater.from(this).inflate(R.layout.overlay_virtual_window, null)
+                  val winParams = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      overlayWindowType(),
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                      PixelFormat.TRANSLUCENT
+                  ).apply {
+                      gravity = Gravity.TOP or Gravity.START
+                      x = 40
+                      y = 140
+                  }
+
+                  view.findViewById<TextView>(R.id.tvWinTitle).text = appName
+                  val dragBar = view.findViewById<View>(R.id.llWindowDragBar)
+                  var initX = 0
+                  var initY = 0
+                  var initTouchX = 0f
+                  var initTouchY = 0f
+                  dragBar.setOnTouchListener { _, event ->
+                      when (event.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              initX = winParams.x
+                              initY = winParams.y
+                              initTouchX = event.rawX
+                              initTouchY = event.rawY
+                              true
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              winParams.x = initX + (event.rawX - initTouchX).toInt()
+                              winParams.y = initY + (event.rawY - initTouchY).toInt()
+                              windowManager.updateViewLayout(view, winParams)
+                              true
+                          }
+                          else -> false
+                      }
+                  }
+
+                  view.findViewById<Button>(R.id.btnWinBack).setOnClickListener {
+                      val did = activeDisplayId
+                      if (did >= 0) {
+                          executor.execute {
+                              try { virtualService?.sendBackKey(did) } catch (_: Exception) {}
                           }
                       }
+                  }
+
+                  view.findViewById<Button>(R.id.btnWinClose).setOnClickListener {
+                      closeVirtualWindow()
+                  }
+
+                  val textureView = view.findViewById<TextureView>(R.id.textureVirtualScreen)
+                  textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                      override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                          st.setDefaultBufferSize(virtualWidth, virtualHeight)
+                          val surface = Surface(st)
+                          executor.execute {
+                              try {
+                                  val svc = virtualService ?: return@execute
+                                  val did = svc.createVirtualDisplay(
+                                      "FloatXVirtual",
+                                      virtualWidth,
+                                      virtualHeight,
+                                      virtualDpi,
+                                      surface
+                                  )
+                                  activeDisplayId = did
+                                  if (did >= 0) {
+                                      svc.launchApp(componentName, did)
+                                  }
+                              } catch (_: Exception) {}
+                          }
+                      }
+
+                      override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                      override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
+                      override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                  }
+
+                  textureView.setOnTouchListener { v, event ->
+                      val svc = virtualService
+                      if (svc != null && activeDisplayId >= 0 && v.width > 0 && v.height > 0) {
+                          val scaled = MotionEvent.obtain(event)
+                          val matrix = Matrix()
+                          matrix.setScale(
+                              virtualWidth.toFloat() / v.width.toFloat(),
+                              virtualHeight.toFloat() / v.height.toFloat()
+                          )
+                          scaled.transform(matrix)
+                          executor.execute {
+                              try { svc.injectTouch(scaled) } catch (_: Exception) {}
+                              finally { scaled.recycle() }
+                          }
+                      }
+                      true
+                  }
+
+                  virtualWindowView = view
+                  windowManager.addView(virtualWindowView, winParams)
+              }
+
+              private fun closeVirtualWindow() {
+                  virtualWindowView?.let {
+                      try { windowManager.removeView(it) } catch (_: Exception) {}
+                  }
+                  virtualWindowView = null
+                  activeDisplayId = -1
+                  executor.execute {
+                      try { virtualService?.destroyVirtualDisplay() } catch (_: Exception) {}
                   }
               }
 
               override fun onDestroy() {
                   super.onDestroy()
                   hideMenu()
+                  closeVirtualWindow()
                   bubbleView?.let {
-                      try {
-                          windowManager.removeView(it)
-                      } catch (_: Exception) {}
+                      try { windowManager.removeView(it) } catch (_: Exception) {}
                   }
                   bubbleView = null
+                  try {
+                      Shizuku.unbindUserService(userServiceArgs(), userServiceConnection, true)
+                  } catch (_: Exception) {}
                   executor.shutdown()
               }
           }
@@ -1019,7 +1279,6 @@ jobs:
               private lateinit var btnGrantShizuku: MaterialButton
               private lateinit var btnOverlayPerm: MaterialButton
               private lateinit var btnStartBubble: MaterialButton
-              private lateinit var btnUnlockFreeform: MaterialButton
               private lateinit var etSearch: EditText
               private lateinit var cbSystemApps: CheckBox
               private lateinit var recyclerView: RecyclerView
@@ -1045,7 +1304,6 @@ jobs:
                           runOnUiThread {
                               if (grantResult == PackageManager.PERMISSION_GRANTED) {
                                   Toast.makeText(this, "Shizuku granted!", Toast.LENGTH_SHORT).show()
-                                  unlockFreeform()
                               }
                               updateStatus()
                           }
@@ -1060,7 +1318,6 @@ jobs:
                   btnGrantShizuku = findViewById(R.id.btnGrantShizuku)
                   btnOverlayPerm = findViewById(R.id.btnOverlayPerm)
                   btnStartBubble = findViewById(R.id.btnStartBubble)
-                  btnUnlockFreeform = findViewById(R.id.btnUnlockFreeform)
                   etSearch = findViewById(R.id.etSearch)
                   cbSystemApps = findViewById(R.id.cbSystemApps)
                   recyclerView = findViewById(R.id.recyclerView)
@@ -1093,16 +1350,10 @@ jobs:
                           btnOverlayPerm.performClick()
                           return@setOnClickListener
                       }
-                      val svc = Intent(this, FloatingBubbleService::class.java)
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          startForegroundService(svc)
-                      } else {
-                          startService(svc)
-                      }
+                      startBubbleService(null, null)
                       Toast.makeText(this, "Floating Bubble started!", Toast.LENGTH_SHORT).show()
                   }
 
-                  btnUnlockFreeform.setOnClickListener { unlockFreeform() }
                   cbSystemApps.setOnCheckedChangeListener { _, _ -> applyFilter() }
                   etSearch.addTextChangedListener(object : TextWatcher {
                       override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -1132,20 +1383,19 @@ jobs:
                   val overlayOk = Settings.canDrawOverlays(this)
                   tvShizukuStatus.text = "Shizuku: ${if (shizukuOk) "OK" else "Needed"}  |  Bubble Perm: ${if (overlayOk) "OK" else "Needed"}"
                   btnGrantShizuku.isEnabled = ShizukuHelper.isShizukuAvailable() && !shizukuOk
-                  btnUnlockFreeform.isEnabled = shizukuOk
               }
 
-              private fun unlockFreeform() {
-                  if (!ShizukuHelper.hasPermission()) return
-                  executor.execute {
-                      val ok = ShizukuHelper.unlockFreeformSupport()
-                      runOnUiThread {
-                          Toast.makeText(
-                              this,
-                              if (ok) "Freeform unlocked!" else "Failed",
-                              Toast.LENGTH_SHORT
-                          ).show()
-                      }
+              private fun startBubbleService(appName: String?, component: String?) {
+                  val svc = Intent(this, FloatingBubbleService::class.java)
+                  if (component != null) {
+                      svc.action = FloatingBubbleService.ACTION_LAUNCH_APP
+                      svc.putExtra(FloatingBubbleService.EXTRA_APP_NAME, appName)
+                      svc.putExtra(FloatingBubbleService.EXTRA_COMPONENT, component)
+                  }
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      startForegroundService(svc)
+                  } else {
+                      startService(svc)
                   }
               }
 
@@ -1190,25 +1440,12 @@ jobs:
                       Toast.makeText(this, "Grant Shizuku first!", Toast.LENGTH_SHORT).show()
                       return
                   }
-                  val dm = resources.displayMetrics
-                  val left = (dm.widthPixels * 0.08f).toInt()
-                  val top = (dm.heightPixels * 0.14f).toInt()
-                  val right = (dm.widthPixels * 0.92f).toInt()
-                  val bottom = (dm.heightPixels * 0.72f).toInt()
-
-                  executor.execute {
-                      ShizukuHelper.unlockFreeformSupport()
-                      val (ok, output) = ShizukuHelper.launchInFloatingWindow(
-                          appItem.packageName,
-                          appItem.componentName,
-                          left, top, right, bottom
-                      )
-                      runOnUiThread {
-                          if (!ok) {
-                              Toast.makeText(this, "Failed: $output", Toast.LENGTH_LONG).show()
-                          }
-                      }
+                  if (!Settings.canDrawOverlays(this)) {
+                      Toast.makeText(this, "Allow Bubble Perm first!", Toast.LENGTH_SHORT).show()
+                      btnOverlayPerm.performClick()
+                      return
                   }
+                  startBubbleService(appItem.appName, appItem.componentName)
               }
           }
           EOF
@@ -1230,5 +1467,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: FloatX-Shizuku-debug
+          name: FloatX-VirtualScreen-debug
           path: app/build/outputs/apk/debug/app-debug.apk
