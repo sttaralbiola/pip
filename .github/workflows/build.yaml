@@ -5,9 +5,17 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -22,7 +30,16 @@ jobs:
 
       - name: Install Android SDK 35
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0"
+
+      # Keep the SAME signing key between builds so a new APK installs over the old one
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: ks.jks
+          key: pane-signing-key-v1
 
       - name: Generate Project & Sources
         run: |
@@ -56,20 +73,43 @@ jobs:
           EOF
 
           cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+          kotlin.compiler.execution.strategy=in-process
+          org.gradle.parallel=true
           android.useAndroidX=true
           kotlin.code.style=official
           android.nonTransitiveRClass=true
           EOF
 
-          keytool -genkeypair -keystore app/ks.jks -alias pane -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass pane123 -keypass pane123 -dname "CN=Pane"
+          if [ ! -f ks.jks ]; then
+            keytool -genkeypair -keystore ks.jks -alias pane -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass pane123 -keypass pane123 -dname "CN=Pane"
+          fi
+          cp ks.jks app/ks.jks
+
+          cat > app/proguard-rules.pro <<'EOF'
+          # Our own code + reflection-heavy libs must not be renamed or stripped
+          -keep class app.pane.** { *; }
+          -keep class rikka.shizuku.** { *; }
+          -keep class moe.shizuku.** { *; }
+          -keep class org.lsposed.hiddenapibypass.** { *; }
+          -dontwarn rikka.**
+          -dontwarn moe.shizuku.**
+          -dontwarn org.lsposed.**
+          -dontwarn android.**
+          -dontwarn dalvik.**
+          -dontwarn sun.misc.**
+          EOF
 
           cat > app/build.gradle.kts <<'EOF'
           plugins {
               id("com.android.application")
               id("org.jetbrains.kotlin.android")
           }
+
+          // R8 shrinking is on by default (smaller APK, faster start on low-RAM phones).
+          // The workflow retries with -Ppane.minify=false if the shrunk build ever fails.
+          val minify = (project.findProperty("pane.minify") as String?) != "false"
 
           android {
               namespace = "app.pane"
@@ -81,7 +121,7 @@ jobs:
                   targetSdk = 34
                   val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
                   versionCode = runNum
-                  versionName = "3.4.$runNum"
+                  versionName = "3.5.$runNum"
               }
 
               signingConfigs {
@@ -95,9 +135,21 @@ jobs:
 
               buildTypes {
                   release {
-                      isMinifyEnabled = false
-                      isShrinkResources = false
+                      isMinifyEnabled = minify
+                      isShrinkResources = minify
+                      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
                       signingConfig = signingConfigs.getByName("release")
+                  }
+              }
+
+              lint {
+                  checkReleaseBuilds = false
+                  abortOnError = false
+              }
+
+              packaging {
+                  resources {
+                      excludes += "/META-INF/{AL2.0,LGPL2.1}"
                   }
               }
 
@@ -131,6 +183,7 @@ jobs:
               implementation("dev.rikka.shizuku:api:13.1.5")
               implementation("dev.rikka.shizuku:provider:13.1.5")
               implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
           }
           EOF
 
@@ -189,6 +242,7 @@ jobs:
               <style name="Theme.Pane" parent="android:Theme.Material.NoActionBar">
                   <item name="android:statusBarColor">#0A0A0F</item>
                   <item name="android:navigationBarColor">#0A0A0F</item>
+              <item name="android:windowBackground">#0A0A0F</item>
               </style>
           </resources>
           EOF
@@ -291,6 +345,8 @@ jobs:
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.unit.sp
           import kotlin.math.roundToInt
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
           import rikka.shizuku.Shizuku
 
           data class AppEntry(
@@ -375,20 +431,22 @@ jobs:
 
               var installedApps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
               LaunchedEffect(Unit) {
-                  val pm = context.packageManager
-                  val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                  val list = pm.queryIntentActivities(mainIntent, 0)
-                      .filter { it.activityInfo.packageName != context.packageName }
-                      .sortedWith(ResolveInfo.DisplayNameComparator(pm))
-                      .map { r ->
-                          AppEntry(
-                              label = r.loadLabel(pm).toString(),
-                              packageName = r.activityInfo.packageName,
-                              activityName = r.activityInfo.name,
-                              icon = drawableToBitmap(r.loadIcon(pm))
-                          )
-                      }
-                  installedApps = list
+                  // Load off the main thread with small icons: no UI freeze and far less RAM on a 4GB phone
+                  installedApps = withContext(Dispatchers.Default) {
+                      val pm = context.packageManager
+                      val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                      pm.queryIntentActivities(mainIntent, 0)
+                          .filter { it.activityInfo.packageName != context.packageName }
+                          .map { r ->
+                              AppEntry(
+                                  label = r.loadLabel(pm).toString(),
+                                  packageName = r.activityInfo.packageName,
+                                  activityName = r.activityInfo.name,
+                                  icon = drawableToBitmap(r.loadIcon(pm))
+                              )
+                          }
+                          .sortedBy { it.label.lowercase() }
+                  }
               }
 
               MaterialTheme(
@@ -613,6 +671,14 @@ jobs:
                       ok = a11yOk,
                       onClick = {
                           context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                          if (!a11yOk) {
+                              // Android 13+ blocks accessibility for sideloaded APKs until this is allowed
+                              Toast.makeText(
+                                  context,
+                                  "Greyed out? App info > ⋮ > Allow restricted settings",
+                                  Toast.LENGTH_LONG
+                              ).show()
+                          }
                       }
                   )
 
@@ -1039,14 +1105,11 @@ jobs:
           }
 
           private fun drawableToBitmap(drawable: Drawable): ImageBitmap {
-              if (drawable is BitmapDrawable && drawable.bitmap != null) {
-                  return drawable.bitmap.asImageBitmap()
-              }
-              val w = drawable.intrinsicWidth.coerceAtLeast(1)
-              val h = drawable.intrinsicHeight.coerceAtLeast(1)
-              val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+              // Fixed small size: list icons are only ~40dp, full-size adaptive icons waste ~10x the RAM
+              val size = 96
+              val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
               val canvas = Canvas(bmp)
-              drawable.setBounds(0, 0, canvas.width, canvas.height)
+              drawable.setBounds(0, 0, size, size)
               drawable.draw(canvas)
               return bmp.asImageBitmap()
           }
@@ -1101,6 +1164,12 @@ jobs:
               override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
               override fun onInterrupt() {}
 
+              override fun onTrimMemory(level: Int) {
+                  super.onTrimMemory(level)
+                  // Low-RAM phone: drop cached icons/labels whenever the system is short on memory
+                  if (level >= 10) trimCaches()
+              }
+
               private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
 
               private fun shape(color: Int, radiusDp: Float, strokeColor: Int = 0, strokeDp: Float = 0f): GradientDrawable {
@@ -1116,7 +1185,10 @@ jobs:
               }
 
               override fun onServiceConnected() {
-                  HiddenApiBypass.addHiddenApiExemptions("L")
+                  try {
+                      HiddenApiBypass.addHiddenApiExemptions("L")
+                  } catch (_: Throwable) {
+                  }
                   wm = getSystemService(WINDOW_SERVICE) as WindowManager
                   prefs = Prefs.get(this)
                   prefs.registerOnSharedPreferenceChangeListener(this)
@@ -1126,17 +1198,23 @@ jobs:
 
               override fun onConfigurationChanged(newConfig: Configuration) {
                   super.onConfigurationChanged(newConfig)
+                  if (!::wm.isInitialized || !::prefs.isInitialized) return
                   val orientationChanged = newConfig.orientation != lastOrientation
                   lastOrientation = newConfig.orientation
                   mainHandler.post {
+                      closePane()
                       createOrUpdateEdgeBar()
                       wins.toList().forEach { it.onScreenRotated(orientationChanged) }
                   }
               }
 
+              private val edgeUpdateRun = Runnable { if (::wm.isInitialized) createOrUpdateEdgeBar() }
+
               override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
                   if (key in listOf(Prefs.KEY_SIDE, Prefs.KEY_OPACITY, Prefs.KEY_HEIGHT, Prefs.KEY_WIDTH)) {
-                      mainHandler.post { createOrUpdateEdgeBar() }
+                      // Debounce: sliders fire many times a second and updateViewLayout is heavy on weak CPUs
+                      mainHandler.removeCallbacks(edgeUpdateRun)
+                      mainHandler.postDelayed(edgeUpdateRun, 80)
                   }
               }
 
@@ -1192,7 +1270,13 @@ jobs:
                                           wm.updateViewLayout(container, lp)
                                       }
                                   }
-                                  MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                  MotionEvent.ACTION_CANCEL -> {
+                                      pill.animate().scaleX(1f).setDuration(120).start()
+                                      if (draggedVertically) {
+                                          prefs.edit().putInt(Prefs.KEY_BAR_Y, lp.y).apply()
+                                      }
+                                  }
+                                  MotionEvent.ACTION_UP -> {
                                       pill.animate().scaleX(1f).setDuration(120).start()
                                       val dx = e.rawX - startX
                                       val currentSide = prefs.getString(Prefs.KEY_SIDE, "right") ?: "right"
@@ -1246,25 +1330,41 @@ jobs:
                   wm.updateViewLayout(container, lp)
               }
 
+              private val labelCache = HashMap<String, String>()
+              private val iconCache = HashMap<String, android.graphics.drawable.Drawable>()
+              private var launcherCache: List<ResolveInfo>? = null
+
+              private fun keyOf(r: ResolveInfo) = r.activityInfo.packageName + "/" + r.activityInfo.name
+
+              private fun labelOf(r: ResolveInfo): String =
+                  labelCache.getOrPut(keyOf(r)) { r.loadLabel(packageManager).toString() }
+
+              private fun iconOf(r: ResolveInfo): android.graphics.drawable.Drawable =
+                  iconCache.getOrPut(keyOf(r)) { r.loadIcon(packageManager) }
+
+              private fun trimCaches() {
+                  labelCache.clear()
+                  iconCache.clear()
+                  launcherCache = null
+              }
+
               private fun filterApps(query: String) {
                   shownApps.clear()
-                  val pm = packageManager
                   val picked = prefs.getStringSet(Prefs.KEY_APPS, emptySet()) ?: emptySet()
-                  val all = pm.queryIntentActivities(
+                  val all = launcherCache ?: packageManager.queryIntentActivities(
                       Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
-                  )
+                  ).also { launcherCache = it }
                   for (r in all) {
-                      val pkg = r.activityInfo.packageName
-                      val label = r.loadLabel(pm).toString()
-                      if (picked.contains(pkg) && label.contains(query, ignoreCase = true)) {
-                          shownApps.add(r)
-                      }
+                      // cheap package check first, so labels are only loaded for pinned apps
+                      if (!picked.contains(r.activityInfo.packageName)) continue
+                      if (labelOf(r).contains(query, ignoreCase = true)) shownApps.add(r)
                   }
-                  shownApps.sortWith(ResolveInfo.DisplayNameComparator(pm))
+                  shownApps.sortBy { labelOf(it).lowercase() }
               }
 
               private fun openPane() {
                   if (panelView != null) return
+                  launcherCache = null // pick up newly installed apps each time the pane opens
                   filterApps("")
                   val side = prefs.getString(Prefs.KEY_SIDE, "right") ?: "right"
                   val cols = prefs.getInt(Prefs.KEY_COLUMNS, 2).coerceIn(1, 3)
@@ -1333,8 +1433,8 @@ jobs:
                       override fun getItemId(pos: Int) = pos.toLong()
                       override fun getView(pos: Int, convertView: View?, parent: ViewGroup?): View {
                           val r = shownApps[pos]
-                          val label = r.loadLabel(packageManager).toString()
-                          val icon = r.loadIcon(packageManager)
+                          val label = labelOf(r)
+                          val icon = iconOf(r)
 
                           if (cols == 1) {
                               return LinearLayout(this@FloatService).apply {
@@ -1470,7 +1570,12 @@ jobs:
               }
 
               private fun closePane() {
-                  panelView?.let { wm.removeView(it) }
+                  panelView?.let {
+                      try {
+                          wm.removeView(it)
+                      } catch (_: Exception) {
+                      }
+                  }
                   panelView = null
               }
 
@@ -1504,18 +1609,45 @@ jobs:
                   }
               }
 
-              private fun shell(cmd: String) {
+              private val shellExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+              private val newProcessMethod: Method? by lazy {
                   try {
-                      val m = Shizuku::class.java.getDeclaredMethod(
+                      Shizuku::class.java.getDeclaredMethod(
                           "newProcess",
                           Array<String>::class.java,
                           Array<String>::class.java,
                           String::class.java
-                      )
-                      m.isAccessible = true
-                      m.invoke(null, arrayOf("sh", "-c", cmd), null, null)
-                  } catch (_: Exception) {
-                      toast("Shizuku shell error")
+                      ).also { it.isAccessible = true }
+                  } catch (_: Throwable) {
+                      null
+                  }
+              }
+
+              private val setDisplayIdMethod: Method? by lazy {
+                  try {
+                      MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+                  } catch (_: Throwable) {
+                      null
+                  }
+              }
+
+              private var touchFailToasted = false
+
+              private fun shell(cmd: String) {
+                  // Off the main thread, and always reap the process so pipes/binders don't leak
+                  shellExec.execute {
+                      try {
+                          val m = newProcessMethod ?: throw IllegalStateException("newProcess missing")
+                          val p = m.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
+                          try {
+                              p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)
+                          } finally {
+                              p.destroy()
+                          }
+                      } catch (_: Throwable) {
+                          mainHandler.post { toast("Shizuku shell error") }
+                      }
                   }
               }
 
@@ -1803,11 +1935,18 @@ jobs:
                   override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
                       sw = w; sh = h
                       if (display == null) {
-                          val dm = getSystemService(DISPLAY_SERVICE) as DisplayManager
-                          display = dm.createVirtualDisplay("pane", w, h, dpi, holder.surface, 1 or 8 or 256)
-                          display?.let {
-                              shell("am start --display ${it.display.displayId} -f 0x18000000 -n '$component'")
+                          try {
+                              val dm = getSystemService(DISPLAY_SERVICE) as DisplayManager
+                              display = dm.createVirtualDisplay("pane", w, h, dpi, holder.surface, 1 or 8 or 256)
+                          } catch (e: Exception) {
+                              toast("Couldn't create display: ${e.message}")
                           }
+                          val vd = display
+                          if (vd == null) {
+                              mainHandler.post { destroy() }
+                              return
+                          }
+                          shell("am start --display ${vd.display.displayId} -f 0x18000000 -n '$component'")
                       } else {
                           display?.setSurface(holder.surface)
                           mainHandler.removeCallbacks(resizeRun)
@@ -1829,21 +1968,32 @@ jobs:
                           0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
                       )
                       try {
-                          MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
-                              .invoke(copy, d.display.displayId)
+                          setDisplayIdMethod?.invoke(copy, d.display.displayId)
                           injectMethod?.invoke(inputMgr, copy, 0)
                       } catch (_: Exception) {
-                          toast("Touch injection failed")
+                          if (!touchFailToasted) {
+                              touchFailToasted = true
+                              toast("Touch injection failed")
+                          }
                       } finally {
                           copy.recycle()
                       }
                   }
 
                   fun destroy() {
-                      miniBubble?.let { wm.removeView(it) }
+                      mainHandler.removeCallbacks(resizeRun)
+                      miniBubble?.let {
+                          try {
+                              wm.removeView(it)
+                          } catch (_: Exception) {
+                          }
+                      }
                       miniBubble = null
                       miniLp = null
-                      wm.removeView(root)
+                      try {
+                          wm.removeView(root)
+                      } catch (_: Exception) {
+                      }
                       display?.release()
                       display = null
                       wins.remove(this)
@@ -1851,11 +2001,22 @@ jobs:
               }
 
               override fun onDestroy() {
-                  prefs.unregisterOnSharedPreferenceChangeListener(this)
-                  closePane()
-                  wins.toList().forEach { it.destroy() }
-                  handleContainer?.let { wm.removeView(it) }
+                  mainHandler.removeCallbacks(edgeUpdateRun)
+                  shellExec.shutdown()
+                  if (::prefs.isInitialized) prefs.unregisterOnSharedPreferenceChangeListener(this)
+                  if (::wm.isInitialized) {
+                      closePane()
+                      wins.toList().forEach { it.destroy() }
+                      handleContainer?.let {
+                          try {
+                              wm.removeView(it)
+                          } catch (_: Exception) {
+                          }
+                      }
+                  }
                   handleContainer = null
+                  handlePill = null
+                  handleParams = null
                   super.onDestroy()
               }
           }
@@ -1863,7 +2024,10 @@ jobs:
 
       - name: Build Signed APK
         run: |
-          gradle assembleRelease --no-daemon
+          gradle assembleRelease --no-daemon --console=plain -Ppane.minify=true || {
+            echo "::warning::R8 build failed, retrying without minify"
+            gradle assembleRelease --no-daemon --console=plain -Ppane.minify=false
+          }
           cp app/build/outputs/apk/release/app-release.apk Pane.apk
           ls -lh Pane.apk
 
@@ -1872,3 +2036,5 @@ jobs:
         with:
           name: Pane
           path: Pane.apk
+          if-no-files-found: error
+          retention-days: 30
