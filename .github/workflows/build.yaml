@@ -15,16 +15,16 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.7'
 
@@ -36,7 +36,7 @@ jobs:
 
       # Keep the SAME signing key between builds so a new APK installs over the old one
       - name: Restore signing key
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ks.jks
           key: pane-signing-key-v1
@@ -75,6 +75,10 @@ jobs:
           cat > gradle.properties <<'EOF'
           org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
           kotlin.compiler.execution.strategy=in-process
+          systemProp.org.gradle.internal.http.connectionTimeout=60000
+          systemProp.org.gradle.internal.http.socketTimeout=60000
+          systemProp.org.gradle.internal.repository.max.retries=10
+          systemProp.org.gradle.internal.repository.initial.backoff=2000
           org.gradle.parallel=true
           android.useAndroidX=true
           kotlin.code.style=official
@@ -183,7 +187,6 @@ jobs:
               implementation("dev.rikka.shizuku:api:13.1.5")
               implementation("dev.rikka.shizuku:provider:13.1.5")
               implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
-              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
           }
           EOF
 
@@ -2024,15 +2027,24 @@ jobs:
 
       - name: Build Signed APK
         run: |
-          gradle assembleRelease --no-daemon --console=plain -Ppane.minify=true || {
-            echo "::warning::R8 build failed, retrying without minify"
-            gradle assembleRelease --no-daemon --console=plain -Ppane.minify=false
-          }
+          # Maven Central sometimes answers 429 to GitHub runners, so retry before giving up:
+          # 2 tries with R8 minify, then 2 tries without it.
+          built=0
+          for mode in true true false false; do
+            echo "=== assembleRelease (minify=$mode) ==="
+            if gradle assembleRelease --no-daemon --console=plain -Ppane.minify=$mode; then
+              built=1
+              break
+            fi
+            echo "::warning::Build attempt failed (minify=$mode), retrying in 30s"
+            sleep 30
+          done
+          [ "$built" = 1 ] || exit 1
           cp app/build/outputs/apk/release/app-release.apk Pane.apk
           ls -lh Pane.apk
 
       - name: Upload Pane APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Pane
           path: Pane.apk
