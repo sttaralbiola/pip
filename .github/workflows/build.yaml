@@ -81,7 +81,7 @@ jobs:
                   targetSdk = 34
                   val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
                   versionCode = runNum
-                  versionName = "3.3.$runNum"
+                  versionName = "3.4.$runNum"
               }
 
               signingConfigs {
@@ -557,7 +557,7 @@ jobs:
                               }
                           }
                           Text(
-                              "Launch your pinned apps in resizable floating windows with background minimize bubbles.",
+                              "Launch your pinned apps in resizable, auto-rotating floating windows with live background minimize bubbles.",
                               color = Color.White.copy(alpha = 0.78f),
                               fontSize = 13.sp,
                               lineHeight = 18.sp
@@ -1060,6 +1060,7 @@ jobs:
           import android.content.Intent
           import android.content.SharedPreferences
           import android.content.pm.ResolveInfo
+          import android.content.res.Configuration
           import android.graphics.Color
           import android.graphics.PixelFormat
           import android.graphics.drawable.GradientDrawable
@@ -1095,6 +1096,7 @@ jobs:
               private val wins = mutableListOf<Win>()
               private val mainHandler = Handler(Looper.getMainLooper())
               private val shownApps = mutableListOf<ResolveInfo>()
+              private var lastOrientation = Configuration.ORIENTATION_UNDEFINED
 
               override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
               override fun onInterrupt() {}
@@ -1118,7 +1120,18 @@ jobs:
                   wm = getSystemService(WINDOW_SERVICE) as WindowManager
                   prefs = Prefs.get(this)
                   prefs.registerOnSharedPreferenceChangeListener(this)
+                  lastOrientation = resources.configuration.orientation
                   createOrUpdateEdgeBar()
+              }
+
+              override fun onConfigurationChanged(newConfig: Configuration) {
+                  super.onConfigurationChanged(newConfig)
+                  val orientationChanged = newConfig.orientation != lastOrientation
+                  lastOrientation = newConfig.orientation
+                  mainHandler.post {
+                      createOrUpdateEdgeBar()
+                      wins.toList().forEach { it.onScreenRotated(orientationChanged) }
+                  }
               }
 
               override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
@@ -1162,6 +1175,7 @@ jobs:
                           var draggedVertically = false
 
                           override fun onTouch(v: View, e: MotionEvent): Boolean {
+                              val curScreenH = resources.displayMetrics.heightPixels
                               when (e.action) {
                                   MotionEvent.ACTION_DOWN -> {
                                       startX = e.rawX
@@ -1174,7 +1188,7 @@ jobs:
                                       val dy = e.rawY - startY
                                       if (abs(dy) > dp(10f)) {
                                           draggedVertically = true
-                                          lp.y = (origY + dy.toInt()).coerceIn(dp(40f), screenH - touchH - dp(40f))
+                                          lp.y = (origY + dy.toInt()).coerceIn(dp(24f), (curScreenH - touchH - dp(24f)).coerceAtLeast(dp(24f)))
                                           wm.updateViewLayout(container, lp)
                                       }
                                   }
@@ -1228,6 +1242,7 @@ jobs:
                   lp.width = touchW
                   lp.height = touchH
                   lp.x = if (side == "left") 0 else screenW - touchW
+                  lp.y = lp.y.coerceIn(dp(24f), (screenH - touchH - dp(24f)).coerceAtLeast(dp(24f)))
                   wm.updateViewLayout(container, lp)
               }
 
@@ -1427,7 +1442,7 @@ jobs:
                   val screenW = resources.displayMetrics.widthPixels
                   val screenH = resources.displayMetrics.heightPixels
                   val panelW = (screenW * if (cols == 3) 0.78f else 0.68f).toInt().coerceAtMost(dp(340f))
-                  val panelH = (screenH * 0.62f).toInt()
+                  val panelH = (screenH * 0.68f).toInt().coerceAtMost(screenH - dp(40f))
 
                   val cardLp = FrameLayout.LayoutParams(
                       panelW,
@@ -1513,6 +1528,9 @@ jobs:
                   private var display: VirtualDisplay? = null
                   private var miniBubble: FrameLayout? = null
                   private var miniLp: WindowManager.LayoutParams? = null
+                  private var isMinimized = false
+                  private var savedX = 0
+                  private var savedY = 0
                   private var sw = 0
                   private var sh = 0
                   private val resizeRun = Runnable { display?.resize(sw, sh, dpi) }
@@ -1538,13 +1556,15 @@ jobs:
                           x = ((W - width) / 2) + wins.size * dp(18f)
                           y = (H * 0.14f).toInt() + wins.size * dp(26f)
                       }
+                      savedX = lp.x
+                      savedY = lp.y
 
                       root.orientation = LinearLayout.VERTICAL
                       root.background = shape(0xFF14141C.toInt(), 20f, 0x33FFFFFF, 1f)
                       root.setPadding(dp(4f), dp(2f), dp(4f), dp(4f))
                       root.elevation = dp(10f).toFloat()
 
-                      // Top control bar: Back | App Icon + Drag Grip | Minimize (-) | Close (✕)
+                      // Top control bar: Back | App Icon + Drag Grip | Rotate (⟳) | Minimize (-) | Close (✕)
                       val topBar = LinearLayout(this@FloatService).apply {
                           orientation = LinearLayout.HORIZONTAL
                           gravity = Gravity.CENTER_VERTICAL
@@ -1562,14 +1582,16 @@ jobs:
                           setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
                       }
                       val grip = topBtn("━━━", 12f, 0xFF8B8B95.toInt())
+                      val rotateBtn = topBtn("⟳", 18f)
                       val minBtn = topBtn("−", 22f)
                       val exitBtn = topBtn("✕", 16f)
 
-                      topBar.addView(backBtn, LinearLayout.LayoutParams(dp(40f), -1))
-                      topBar.addView(appIconMini, LinearLayout.LayoutParams(dp(26f), dp(26f)))
+                      topBar.addView(backBtn, LinearLayout.LayoutParams(dp(38f), -1))
+                      topBar.addView(appIconMini, LinearLayout.LayoutParams(dp(24f), dp(24f)))
                       topBar.addView(grip, LinearLayout.LayoutParams(0, -1, 1f))
-                      topBar.addView(minBtn, LinearLayout.LayoutParams(dp(42f), -1))
-                      topBar.addView(exitBtn, LinearLayout.LayoutParams(dp(42f), -1))
+                      topBar.addView(rotateBtn, LinearLayout.LayoutParams(dp(38f), -1))
+                      topBar.addView(minBtn, LinearLayout.LayoutParams(dp(38f), -1))
+                      topBar.addView(exitBtn, LinearLayout.LayoutParams(dp(38f), -1))
                       root.addView(topBar, -1, dp(40f))
 
                       // Surface container with bottom-right resize handle
@@ -1597,12 +1619,14 @@ jobs:
                       backBtn.setOnClickListener {
                           display?.let { shell("input -d ${it.display.displayId} keyevent 4") }
                       }
+                      rotateBtn.setOnClickListener { toggleOrientation() }
                       minBtn.setOnClickListener { minimize() }
                       exitBtn.setOnClickListener { destroy() }
 
                       grip.setOnTouchListener(object : View.OnTouchListener {
                           var sx = 0f; var sy = 0f; var ox = 0; var oy = 0
                           override fun onTouch(v: View, e: MotionEvent): Boolean {
+                              if (isMinimized) return true
                               when (e.action) {
                                   MotionEvent.ACTION_DOWN -> {
                                       sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y
@@ -1610,6 +1634,8 @@ jobs:
                                   MotionEvent.ACTION_MOVE -> {
                                       lp.x = ox + (e.rawX - sx).toInt()
                                       lp.y = oy + (e.rawY - sy).toInt()
+                                      savedX = lp.x
+                                      savedY = lp.y
                                       wm.updateViewLayout(root, lp)
                                   }
                               }
@@ -1620,13 +1646,16 @@ jobs:
                       resizeHandle.setOnTouchListener(object : View.OnTouchListener {
                           var sx = 0f; var sy = 0f; var ow = 0; var oh = 0
                           override fun onTouch(v: View, e: MotionEvent): Boolean {
+                              if (isMinimized) return true
+                              val curW = resources.displayMetrics.widthPixels
+                              val curH = resources.displayMetrics.heightPixels
                               when (e.action) {
                                   MotionEvent.ACTION_DOWN -> {
                                       sx = e.rawX; sy = e.rawY; ow = lp.width; oh = lp.height
                                   }
                                   MotionEvent.ACTION_MOVE -> {
-                                      lp.width = maxOf(dp(200f), ow + (e.rawX - sx).toInt())
-                                      lp.height = maxOf(dp(260f), oh + (e.rawY - sy).toInt())
+                                      lp.width = (ow + (e.rawX - sx).toInt()).coerceIn(dp(200f), (curW * 0.96f).toInt())
+                                      lp.height = (oh + (e.rawY - sy).toInt()).coerceIn(dp(220f), (curH * 0.92f).toInt())
                                       wm.updateViewLayout(root, lp)
                                   }
                               }
@@ -1637,9 +1666,63 @@ jobs:
                       wm.addView(root, lp)
                   }
 
+                  private fun toggleOrientation() {
+                      if (isMinimized) return
+                      val curW = resources.displayMetrics.widthPixels
+                      val curH = resources.displayMetrics.heightPixels
+                      val newW = lp.height.coerceIn(dp(200f), (curW * 0.95f).toInt())
+                      val newH = lp.width.coerceIn(dp(220f), (curH * 0.88f).toInt())
+                      lp.width = newW
+                      lp.height = newH
+                      lp.x = lp.x.coerceIn(0, (curW - newW).coerceAtLeast(0))
+                      lp.y = lp.y.coerceIn(0, (curH - newH).coerceAtLeast(0))
+                      savedX = lp.x
+                      savedY = lp.y
+                      wm.updateViewLayout(root, lp)
+                  }
+
+                  fun onScreenRotated(orientationChanged: Boolean) {
+                      val curW = resources.displayMetrics.widthPixels
+                      val curH = resources.displayMetrics.heightPixels
+                      if (orientationChanged) {
+                          val swappedW = lp.height.coerceIn(dp(200f), (curW * 0.94f).toInt())
+                          val swappedH = lp.width.coerceIn(dp(220f), (curH * 0.88f).toInt())
+                          lp.width = swappedW
+                          lp.height = swappedH
+                      } else {
+                          lp.width = lp.width.coerceAtMost((curW * 0.95f).toInt())
+                          lp.height = lp.height.coerceAtMost((curH * 0.90f).toInt())
+                      }
+                      savedX = savedX.coerceIn(0, (curW - lp.width).coerceAtLeast(0))
+                      savedY = savedY.coerceIn(0, (curH - lp.height).coerceAtLeast(0))
+                      if (!isMinimized) {
+                          lp.x = savedX
+                          lp.y = savedY
+                      } else {
+                          lp.x = curW * 2
+                      }
+                      wm.updateViewLayout(root, lp)
+
+                      miniBubble?.let { b ->
+                          miniLp?.let { mlp ->
+                              mlp.x = mlp.x.coerceIn(0, (curW - mlp.width).coerceAtLeast(0))
+                              mlp.y = mlp.y.coerceIn(dp(20f), (curH - mlp.height - dp(20f)).coerceAtLeast(dp(20f)))
+                              wm.updateViewLayout(b, mlp)
+                          }
+                      }
+                  }
+
                   private fun minimize() {
-                      if (miniBubble != null) return
-                      root.visibility = View.GONE
+                      if (isMinimized) return
+                      isMinimized = true
+                      savedX = lp.x
+                      savedY = lp.y
+
+                      // Keep SurfaceView VISIBLE & off-screen with alpha=0 so VirtualDisplay stays active in background!
+                      lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                      lp.x = resources.displayMetrics.widthPixels * 2
+                      root.alpha = 0f
+                      wm.updateViewLayout(root, lp)
 
                       val bubble = FrameLayout(this@FloatService).apply {
                           background = GradientDrawable().apply {
@@ -1656,6 +1739,8 @@ jobs:
                       bubble.addView(iconView, FrameLayout.LayoutParams(-1, -1))
 
                       val bSize = dp(54f)
+                      val curW = resources.displayMetrics.widthPixels
+                      val curH = resources.displayMetrics.heightPixels
                       val bLp = WindowManager.LayoutParams(
                           bSize,
                           bSize,
@@ -1664,8 +1749,8 @@ jobs:
                           PixelFormat.TRANSLUCENT
                       ).apply {
                           gravity = Gravity.TOP or Gravity.LEFT
-                          x = lp.x.coerceAtLeast(dp(12f))
-                          y = lp.y.coerceAtLeast(dp(40f))
+                          x = savedX.coerceIn(dp(8f), (curW - bSize - dp(8f)).coerceAtLeast(dp(8f)))
+                          y = savedY.coerceIn(dp(30f), (curH - bSize - dp(30f)).coerceAtLeast(dp(30f)))
                       }
 
                       bubble.setOnTouchListener(object : View.OnTouchListener {
@@ -1698,10 +1783,19 @@ jobs:
                   }
 
                   private fun restore() {
+                      if (!isMinimized) return
+                      isMinimized = false
                       miniBubble?.let { wm.removeView(it) }
                       miniBubble = null
                       miniLp = null
-                      root.visibility = View.VISIBLE
+
+                      val curW = resources.displayMetrics.widthPixels
+                      val curH = resources.displayMetrics.heightPixels
+                      lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv() and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS.inv()
+                      lp.x = savedX.coerceIn(0, (curW - lp.width).coerceAtLeast(0))
+                      lp.y = savedY.coerceIn(0, (curH - lp.height).coerceAtLeast(0))
+                      root.alpha = 1f
+                      wm.updateViewLayout(root, lp)
                   }
 
                   override fun surfaceCreated(holder: SurfaceHolder) {}
