@@ -854,7 +854,7 @@ jobs:
               try {
                 Method method = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
                 method.setAccessible(true);
-                Process process = (Process) method.invoke(null, new String[]{"sh", "-c", command}, null, null);
+                java.lang.Process process = (java.lang.Process) method.invoke(null, new String[]{"sh", "-c", command}, null, null);
                 if (process != null) {
                   try { process.getOutputStream().close(); } catch (Exception ignored) {}
                 }
