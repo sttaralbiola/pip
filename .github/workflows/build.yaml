@@ -81,7 +81,7 @@ jobs:
                   targetSdk = 34
                   val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
                   versionCode = runNum
-                  versionName = "3.2.$runNum"
+                  versionName = "3.3.$runNum"
               }
 
               signingConfigs {
@@ -557,7 +557,7 @@ jobs:
                               }
                           }
                           Text(
-                              "Launch your pinned apps in resizable floating windows from a customizable white edge bar.",
+                              "Launch your pinned apps in resizable floating windows with background minimize bubbles.",
                               color = Color.White.copy(alpha = 0.78f),
                               fontSize = 13.sp,
                               lineHeight = 18.sp
@@ -1483,7 +1483,7 @@ jobs:
                               Int::class.javaPrimitiveType
                           )
                       }
-                      wins.add(Win("${r.activityInfo.packageName}/${r.activityInfo.name}"))
+                      wins.add(Win(r))
                   } catch (e: Exception) {
                       toast("Couldn't open: ${e.message}")
                   }
@@ -1504,11 +1504,15 @@ jobs:
                   }
               }
 
-              inner class Win(private val component: String) : SurfaceHolder.Callback {
+              @SuppressLint("ClickableViewAccessibility")
+              inner class Win(private val appInfo: ResolveInfo) : SurfaceHolder.Callback {
+                  private val component = "${appInfo.activityInfo.packageName}/${appInfo.activityInfo.name}"
                   private val root = LinearLayout(this@FloatService)
                   private val lp: WindowManager.LayoutParams
                   private val dpi = (resources.displayMetrics.densityDpi * 0.7f).toInt()
                   private var display: VirtualDisplay? = null
+                  private var miniBubble: FrameLayout? = null
+                  private var miniLp: WindowManager.LayoutParams? = null
                   private var sw = 0
                   private var sh = 0
                   private val resizeRun = Runnable { display?.resize(sw, sh, dpi) }
@@ -1537,37 +1541,64 @@ jobs:
 
                       root.orientation = LinearLayout.VERTICAL
                       root.background = shape(0xFF14141C.toInt(), 20f, 0x33FFFFFF, 1f)
-                      root.setPadding(dp(4f), dp(8f), dp(4f), 0)
+                      root.setPadding(dp(4f), dp(2f), dp(4f), dp(4f))
                       root.elevation = dp(10f).toFloat()
 
-                      val surface = SurfaceView(this@FloatService)
-                      surface.holder.addCallback(this)
-                      surface.setOnTouchListener { _, e -> touch(e); true }
-                      root.addView(surface, LinearLayout.LayoutParams(-1, 0, 1f))
-
-                      val bar = LinearLayout(this@FloatService)
-                      fun btn(txt: String, sz: Float, col: Int = Color.WHITE) = TextView(this@FloatService).apply {
+                      // Top control bar: Back | App Icon + Drag Grip | Minimize (-) | Close (✕)
+                      val topBar = LinearLayout(this@FloatService).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          gravity = Gravity.CENTER_VERTICAL
+                      }
+                      fun topBtn(txt: String, sz: Float, col: Int = Color.WHITE) = TextView(this@FloatService).apply {
                           text = txt
                           textSize = sz
                           setTextColor(col)
                           gravity = Gravity.CENTER
                       }
 
-                      val back = btn("‹", 26f)
-                      val grip = btn("━━━", 13f, 0xFF8B8B95.toInt())
-                      val exit = btn("✕", 17f)
-                      val resizeBtn = btn("⤡", 19f)
+                      val backBtn = topBtn("‹", 24f)
+                      val appIconMini = ImageView(this@FloatService).apply {
+                          setImageDrawable(appInfo.loadIcon(packageManager))
+                          setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+                      }
+                      val grip = topBtn("━━━", 12f, 0xFF8B8B95.toInt())
+                      val minBtn = topBtn("−", 22f)
+                      val exitBtn = topBtn("✕", 16f)
 
-                      bar.addView(back, LinearLayout.LayoutParams(dp(46f), -1))
-                      bar.addView(grip, LinearLayout.LayoutParams(0, -1, 1f))
-                      bar.addView(exit, LinearLayout.LayoutParams(dp(46f), -1))
-                      bar.addView(resizeBtn, LinearLayout.LayoutParams(dp(46f), -1))
-                      root.addView(bar, -1, dp(44f))
+                      topBar.addView(backBtn, LinearLayout.LayoutParams(dp(40f), -1))
+                      topBar.addView(appIconMini, LinearLayout.LayoutParams(dp(26f), dp(26f)))
+                      topBar.addView(grip, LinearLayout.LayoutParams(0, -1, 1f))
+                      topBar.addView(minBtn, LinearLayout.LayoutParams(dp(42f), -1))
+                      topBar.addView(exitBtn, LinearLayout.LayoutParams(dp(42f), -1))
+                      root.addView(topBar, -1, dp(40f))
 
-                      back.setOnClickListener {
+                      // Surface container with bottom-right resize handle
+                      val contentFrame = FrameLayout(this@FloatService)
+                      val surface = SurfaceView(this@FloatService)
+                      surface.holder.addCallback(this)
+                      surface.setOnTouchListener { _, e -> touch(e); true }
+                      contentFrame.addView(surface, FrameLayout.LayoutParams(-1, -1))
+
+                      val resizeHandle = TextView(this@FloatService).apply {
+                          text = "◢"
+                          textSize = 14f
+                          setTextColor(0xAAFFFFFF.toInt())
+                          gravity = Gravity.CENTER
+                          background = shape(0x5514141C, 8f)
+                      }
+                      contentFrame.addView(
+                          resizeHandle,
+                          FrameLayout.LayoutParams(dp(28f), dp(28f), Gravity.BOTTOM or Gravity.RIGHT).apply {
+                              setMargins(0, 0, dp(4f), dp(4f))
+                          }
+                      )
+                      root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+
+                      backBtn.setOnClickListener {
                           display?.let { shell("input -d ${it.display.displayId} keyevent 4") }
                       }
-                      exit.setOnClickListener { destroy() }
+                      minBtn.setOnClickListener { minimize() }
+                      exitBtn.setOnClickListener { destroy() }
 
                       grip.setOnTouchListener(object : View.OnTouchListener {
                           var sx = 0f; var sy = 0f; var ox = 0; var oy = 0
@@ -1586,7 +1617,7 @@ jobs:
                           }
                       })
 
-                      resizeBtn.setOnTouchListener(object : View.OnTouchListener {
+                      resizeHandle.setOnTouchListener(object : View.OnTouchListener {
                           var sx = 0f; var sy = 0f; var ow = 0; var oh = 0
                           override fun onTouch(v: View, e: MotionEvent): Boolean {
                               when (e.action) {
@@ -1604,6 +1635,73 @@ jobs:
                       })
 
                       wm.addView(root, lp)
+                  }
+
+                  private fun minimize() {
+                      if (miniBubble != null) return
+                      root.visibility = View.GONE
+
+                      val bubble = FrameLayout(this@FloatService).apply {
+                          background = GradientDrawable().apply {
+                              shape = GradientDrawable.OVAL
+                              setColor(0xF01C1C26.toInt())
+                              setStroke(dp(1.5f), 0x886366F1.toInt())
+                          }
+                          elevation = dp(10f).toFloat()
+                          setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                      }
+                      val iconView = ImageView(this@FloatService).apply {
+                          setImageDrawable(appInfo.loadIcon(packageManager))
+                      }
+                      bubble.addView(iconView, FrameLayout.LayoutParams(-1, -1))
+
+                      val bSize = dp(54f)
+                      val bLp = WindowManager.LayoutParams(
+                          bSize,
+                          bSize,
+                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                          PixelFormat.TRANSLUCENT
+                      ).apply {
+                          gravity = Gravity.TOP or Gravity.LEFT
+                          x = lp.x.coerceAtLeast(dp(12f))
+                          y = lp.y.coerceAtLeast(dp(40f))
+                      }
+
+                      bubble.setOnTouchListener(object : View.OnTouchListener {
+                          var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
+                          override fun onTouch(v: View, e: MotionEvent): Boolean {
+                              when (e.action) {
+                                  MotionEvent.ACTION_DOWN -> {
+                                      sx = e.rawX; sy = e.rawY; ox = bLp.x; oy = bLp.y; moved = false
+                                  }
+                                  MotionEvent.ACTION_MOVE -> {
+                                      val dx = e.rawX - sx; val dy = e.rawY - sy
+                                      if (abs(dx) + abs(dy) > dp(8f)) moved = true
+                                      if (moved) {
+                                          bLp.x = ox + dx.toInt()
+                                          bLp.y = oy + dy.toInt()
+                                          wm.updateViewLayout(bubble, bLp)
+                                      }
+                                  }
+                                  MotionEvent.ACTION_UP -> {
+                                      if (!moved) restore()
+                                  }
+                              }
+                              return true
+                          }
+                      })
+
+                      miniBubble = bubble
+                      miniLp = bLp
+                      wm.addView(bubble, bLp)
+                  }
+
+                  private fun restore() {
+                      miniBubble?.let { wm.removeView(it) }
+                      miniBubble = null
+                      miniLp = null
+                      root.visibility = View.VISIBLE
                   }
 
                   override fun surfaceCreated(holder: SurfaceHolder) {}
@@ -1648,6 +1746,9 @@ jobs:
                   }
 
                   fun destroy() {
+                      miniBubble?.let { wm.removeView(it) }
+                      miniBubble = null
+                      miniLp = null
                       wm.removeView(root)
                       display?.release()
                       display = null
