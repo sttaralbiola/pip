@@ -81,7 +81,7 @@ jobs:
                   targetSdk = 34
                   val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
                   versionCode = runNum
-                  versionName = "3.0.$runNum"
+                  versionName = "3.2.$runNum"
               }
 
               signingConfigs {
@@ -128,12 +128,16 @@ jobs:
               implementation("androidx.compose.animation:animation:1.6.8")
               implementation("androidx.compose.material3:material3:1.2.1")
               implementation("androidx.compose.material:material-icons-extended:1.6.8")
+              implementation("dev.rikka.shizuku:api:13.1.5")
+              implementation("dev.rikka.shizuku:provider:13.1.5")
+              implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
               <queries>
                   <intent>
@@ -169,6 +173,13 @@ jobs:
                           android:name="android.accessibilityservice"
                           android:resource="@xml/a11y" />
                   </service>
+
+                  <provider
+                      android:name="rikka.shizuku.ShizukuProvider"
+                      android:authorities="app.pane.shizuku"
+                      android:exported="true"
+                      android:multiprocess="false"
+                      android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
               </application>
           </manifest>
           EOF
@@ -192,7 +203,7 @@ jobs:
 
           cat > app/src/main/res/values/strings.xml <<'EOF'
           <resources>
-              <string name="a11y_desc">Displays the customizable white edge bar and opens your selected apps in native Android freeform windows.</string>
+              <string name="a11y_desc">Displays the customizable white edge bar and opens your selected apps in floating windows via Shizuku.</string>
           </resources>
           EOF
 
@@ -227,121 +238,10 @@ jobs:
               const val KEY_BAR_Y = "bar_y_px"
               const val KEY_COLUMNS = "pane_columns"   // 1, 2, or 3
               const val KEY_WIN_SIZE = "win_size"      // 0=Compact, 1=Balanced, 2=Large
-              const val KEY_FREEFORM = "use_freeform"  // Boolean
               const val KEY_SWIPE_OPEN = "swipe_open"  // Boolean
 
               fun get(context: Context): SharedPreferences =
                   context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-          }
-          EOF
-
-          cat > app/src/main/java/app/pane/FreeformLauncher.kt <<'EOF'
-          package app.pane
-
-          import android.app.ActivityOptions
-          import android.content.ComponentName
-          import android.content.Context
-          import android.content.Intent
-          import android.graphics.Rect
-          import android.os.Build
-          import android.provider.Settings
-          import android.widget.Toast
-
-          object FreeformLauncher {
-              private const val WINDOWING_MODE_FREEFORM = 5
-
-              fun isFreeformEnabled(context: Context): Boolean {
-                  return try {
-                      Settings.Global.getInt(context.contentResolver, "enable_freeform_support", 0) == 1
-                  } catch (_: Exception) {
-                      false
-                  }
-              }
-
-              fun isForceResizableEnabled(context: Context): Boolean {
-                  return try {
-                      Settings.Global.getInt(context.contentResolver, "force_resizable_activities", 0) == 1
-                  } catch (_: Exception) {
-                      false
-                  }
-              }
-
-              fun launch(context: Context, packageName: String, activityName: String? = null) {
-                  val prefs = Prefs.get(context)
-                  val useFreeform = prefs.getBoolean(Prefs.KEY_FREEFORM, true)
-                  val winSize = prefs.getInt(Prefs.KEY_WIN_SIZE, 1)
-
-                  val pm = context.packageManager
-                  val intent = if (!activityName.isNullOrBlank()) {
-                      Intent(Intent.ACTION_MAIN).apply {
-                          addCategory(Intent.CATEGORY_LAUNCHER)
-                          component = ComponentName(packageName, activityName)
-                      }
-                  } else {
-                      pm.getLaunchIntentForPackage(packageName)
-                  }
-
-                  if (intent == null) {
-                      Toast.makeText(context, "Unable to launch $packageName", Toast.LENGTH_SHORT).show()
-                      return
-                  }
-
-                  intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-                  if (!useFreeform) {
-                      try {
-                          context.startActivity(intent)
-                      } catch (e: Exception) {
-                          Toast.makeText(context, "Launch failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                      }
-                      return
-                  }
-
-                  intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-
-                  val dm = context.resources.displayMetrics
-                  val screenW = dm.widthPixels
-                  val screenH = dm.heightPixels
-
-                  val (wRatio, hRatio) = when (winSize) {
-                      0 -> 0.66f to 0.54f // Compact
-                      2 -> 0.90f to 0.74f // Large
-                      else -> 0.78f to 0.64f // Balanced
-                  }
-
-                  val winW = (screenW * wRatio).toInt()
-                  val winH = (screenH * hRatio).toInt()
-                  val left = (screenW - winW) / 2
-                  val top = (screenH - winH) / 2
-                  val bounds = Rect(left, top, left + winW, top + winH)
-
-                  val options = ActivityOptions.makeBasic()
-                  options.setLaunchBounds(bounds)
-
-                  try {
-                      val setMode = ActivityOptions::class.java.getMethod(
-                          "setLaunchWindowingMode",
-                          Int::class.javaPrimitiveType
-                      )
-                      setMode.invoke(options, WINDOWING_MODE_FREEFORM)
-                  } catch (_: Throwable) {
-                  }
-
-                  if (Build.VERSION.SDK_INT >= 34) {
-                      try {
-                          options.setPendingIntentBackgroundActivityStartMode(
-                              ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                          )
-                      } catch (_: Throwable) {
-                      }
-                  }
-
-                  try {
-                      context.startActivity(intent, options.toBundle())
-                  } catch (e: Exception) {
-                      Toast.makeText(context, "Couldn't open freeform: ${e.message}", Toast.LENGTH_LONG).show()
-                  }
-              }
           }
           EOF
 
@@ -391,6 +291,7 @@ jobs:
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.unit.sp
           import kotlin.math.roundToInt
+          import rikka.shizuku.Shizuku
 
           data class AppEntry(
               val label: String,
@@ -402,8 +303,13 @@ jobs:
           class MainActivity : ComponentActivity() {
               private var resumeTick by mutableIntStateOf(0)
 
+              private val binderListener = Shizuku.OnBinderReceivedListener { resumeTick++ }
+              private val permListener = Shizuku.OnRequestPermissionResultListener { _, _ -> resumeTick++ }
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+                  Shizuku.addBinderReceivedListenerSticky(binderListener)
+                  Shizuku.addRequestPermissionResultListener(permListener)
                   setContent {
                       PaneApp(resumeTick = resumeTick)
                   }
@@ -412,6 +318,22 @@ jobs:
               override fun onResume() {
                   super.onResume()
                   resumeTick++
+              }
+
+              override fun onDestroy() {
+                  Shizuku.removeBinderReceivedListener(binderListener)
+                  Shizuku.removeRequestPermissionResultListener(permListener)
+                  super.onDestroy()
+              }
+
+              companion object {
+                  fun isShizukuReady(): Boolean {
+                      return try {
+                          Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                      } catch (_: Throwable) {
+                          false
+                      }
+                  }
               }
           }
 
@@ -439,10 +361,10 @@ jobs:
               var barWidth by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_WIDTH, 6)) }
               var columns by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_COLUMNS, 2)) }
               var winSize by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_WIN_SIZE, 1)) }
-              var useFreeform by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_FREEFORM, true)) }
               var swipeOpen by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_SWIPE_OPEN, true)) }
 
               val overlayOk = remember(resumeTick) { Settings.canDrawOverlays(context) }
+              val shizukuOk = remember(resumeTick) { MainActivity.isShizukuReady() }
               val a11yOk = remember(resumeTick) {
                   val enabled = Settings.Secure.getString(
                       context.contentResolver,
@@ -450,8 +372,6 @@ jobs:
                   )
                   enabled != null && enabled.contains(context.packageName + "/")
               }
-              val freeformOk = remember(resumeTick) { FreeformLauncher.isFreeformEnabled(context) }
-              val resizableOk = remember(resumeTick) { FreeformLauncher.isForceResizableEnabled(context) }
 
               var installedApps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
               LaunchedEffect(Unit) {
@@ -517,9 +437,8 @@ jobs:
                           when (tab) {
                               0 -> SetupScreen(
                                   overlayOk = overlayOk,
+                                  shizukuOk = shizukuOk,
                                   a11yOk = a11yOk,
-                                  freeformOk = freeformOk,
-                                  resizableOk = resizableOk,
                                   selectedCount = selectedApps.size,
                                   onOpenAppsTab = { tab = 1 },
                                   onOpenCustomizeTab = { tab = 2 }
@@ -569,11 +488,6 @@ jobs:
                                       winSize = it
                                       prefs.edit().putInt(Prefs.KEY_WIN_SIZE, it).apply()
                                   },
-                                  useFreeform = useFreeform,
-                                  onUseFreeformChange = {
-                                      useFreeform = it
-                                      prefs.edit().putBoolean(Prefs.KEY_FREEFORM, it).apply()
-                                  },
                                   swipeOpen = swipeOpen,
                                   onSwipeOpenChange = {
                                       swipeOpen = it
@@ -589,15 +503,14 @@ jobs:
           @Composable
           fun SetupScreen(
               overlayOk: Boolean,
+              shizukuOk: Boolean,
               a11yOk: Boolean,
-              freeformOk: Boolean,
-              resizableOk: Boolean,
               selectedCount: Int,
               onOpenAppsTab: () -> Unit,
               onOpenCustomizeTab: () -> Unit
           ) {
               val context = LocalContext.current
-              val allReady = overlayOk && a11yOk && freeformOk
+              val allReady = overlayOk && shizukuOk && a11yOk
 
               Column(
                   modifier = Modifier
@@ -606,7 +519,6 @@ jobs:
                       .padding(horizontal = 20.dp, vertical = 20.dp),
                   verticalArrangement = Arrangement.spacedBy(14.dp)
               ) {
-                  // Hero Header
                   Box(
                       modifier = Modifier
                           .fillMaxWidth()
@@ -645,7 +557,7 @@ jobs:
                               }
                           }
                           Text(
-                              "Launch your pinned apps in native Android freeform windows from a customizable edge bar.",
+                              "Launch your pinned apps in resizable floating windows from a customizable white edge bar.",
                               color = Color.White.copy(alpha = 0.78f),
                               fontSize = 13.sp,
                               lineHeight = 18.sp
@@ -654,7 +566,7 @@ jobs:
                   }
 
                   Text(
-                      "Required Permissions & Freeform",
+                      "Required Permissions",
                       color = TextMuted,
                       fontSize = 12.sp,
                       fontWeight = FontWeight.SemiBold,
@@ -677,35 +589,30 @@ jobs:
                   )
 
                   StatusCard(
+                      icon = Icons.Rounded.Terminal,
+                      title = "Shizuku",
+                      subtitle = if (shizukuOk) "Connected & authorized" else "Tap to allow (start Shizuku first)",
+                      ok = shizukuOk,
+                      onClick = {
+                          try {
+                              if (Shizuku.pingBinder()) {
+                                  Shizuku.requestPermission(1)
+                              } else {
+                                  Toast.makeText(context, "Start Shizuku app first", Toast.LENGTH_LONG).show()
+                              }
+                          } catch (_: Throwable) {
+                              Toast.makeText(context, "Start Shizuku app first", Toast.LENGTH_LONG).show()
+                          }
+                      }
+                  )
+
+                  StatusCard(
                       icon = Icons.Rounded.AccessibilityNew,
                       title = "Pane Edge Bar Service",
                       subtitle = if (a11yOk) "Active on screen edge" else "Tap to enable in Accessibility",
                       ok = a11yOk,
                       onClick = {
                           context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                      }
-                  )
-
-                  StatusCard(
-                      icon = Icons.Rounded.PictureInPictureAlt,
-                      title = "Developer Options: Freeform Windows",
-                      subtitle = when {
-                          freeformOk && resizableOk -> "Freeform & Force Resizable enabled"
-                          freeformOk -> "Enable freeform windows is ON (tip: also enable Force activities to be resizable)"
-                          else -> "Tap to open Developer Options → Enable freeform windows"
-                      },
-                      ok = freeformOk,
-                      onClick = {
-                          try {
-                              context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-                          } catch (_: Exception) {
-                              Toast.makeText(
-                                  context,
-                                  "Unlock Developer Options in About Phone → Build Number first",
-                                  Toast.LENGTH_LONG
-                              ).show()
-                              context.startActivity(Intent(Settings.ACTION_SETTINGS))
-                          }
                       }
                   )
 
@@ -941,8 +848,6 @@ jobs:
               onColumnsChange: (Int) -> Unit,
               winSize: Int,
               onWinSizeChange: (Int) -> Unit,
-              useFreeform: Boolean,
-              onUseFreeformChange: (Boolean) -> Unit,
               swipeOpen: Boolean,
               onSwipeOpenChange: (Boolean) -> Unit
           ) {
@@ -955,7 +860,6 @@ jobs:
               ) {
                   Text("Customize Edge Bar", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
 
-                  // Live Preview of the White Elongated Edge Bar
                   Box(
                       modifier = Modifier
                           .fillMaxWidth()
@@ -983,7 +887,6 @@ jobs:
                       )
                   }
 
-                  // Side Selector
                   SettingSection("Screen Edge Position") {
                       Row(
                           modifier = Modifier.fillMaxWidth(),
@@ -1010,7 +913,6 @@ jobs:
                       }
                   }
 
-                  // Opacity & Dimensions
                   SettingSection("White Bar Appearance") {
                       SliderRow(
                           label = "Opacity",
@@ -1035,7 +937,6 @@ jobs:
                       )
                   }
 
-                  // Pane Layout & Window Size
                   SettingSection("Floating Pane & Windows") {
                       Text("App Grid Columns", color = TextMuted, fontSize = 12.sp)
                       Row(
@@ -1059,7 +960,7 @@ jobs:
                       }
 
                       Spacer(Modifier.height(6.dp))
-                      Text("Default Freeform Window Size", color = TextMuted, fontSize = 12.sp)
+                      Text("Default Floating Window Size", color = TextMuted, fontSize = 12.sp)
                       Row(
                           modifier = Modifier.fillMaxWidth(),
                           horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1081,18 +982,6 @@ jobs:
                       }
 
                       Spacer(Modifier.height(6.dp))
-                      Row(
-                          modifier = Modifier.fillMaxWidth(),
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.SpaceBetween
-                      ) {
-                          Column(modifier = Modifier.weight(1f)) {
-                              Text("Launch in Freeform Window", color = Color.White, fontSize = 14.sp)
-                              Text("Requires Developer Options freeform enabled", color = TextMuted, fontSize = 11.sp)
-                          }
-                          Switch(checked = useFreeform, onCheckedChange = onUseFreeformChange)
-                      }
-
                       Row(
                           modifier = Modifier.fillMaxWidth(),
                           verticalAlignment = Alignment.CenterVertically,
@@ -1174,15 +1063,24 @@ jobs:
           import android.graphics.Color
           import android.graphics.PixelFormat
           import android.graphics.drawable.GradientDrawable
+          import android.hardware.display.DisplayManager
+          import android.hardware.display.VirtualDisplay
           import android.os.Handler
+          import android.os.IBinder
           import android.os.Looper
+          import android.provider.Settings
           import android.text.Editable
           import android.text.TextUtils
           import android.text.TextWatcher
           import android.view.*
           import android.view.accessibility.AccessibilityEvent
           import android.widget.*
+          import java.lang.reflect.Method
           import kotlin.math.abs
+          import org.lsposed.hiddenapibypass.HiddenApiBypass
+          import rikka.shizuku.Shizuku
+          import rikka.shizuku.ShizukuBinderWrapper
+          import rikka.shizuku.SystemServiceHelper
 
           class FloatService : AccessibilityService(), SharedPreferences.OnSharedPreferenceChangeListener {
 
@@ -1192,6 +1090,9 @@ jobs:
               private var handlePill: View? = null
               private var handleParams: WindowManager.LayoutParams? = null
               private var panelView: View? = null
+              private var inputMgr: Any? = null
+              private var injectMethod: Method? = null
+              private val wins = mutableListOf<Win>()
               private val mainHandler = Handler(Looper.getMainLooper())
               private val shownApps = mutableListOf<ResolveInfo>()
 
@@ -1208,7 +1109,12 @@ jobs:
                   }
               }
 
+              private fun toast(msg: String) {
+                  Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+              }
+
               override fun onServiceConnected() {
+                  HiddenApiBypass.addHiddenApiExemptions("L")
                   wm = getSystemService(WINDOW_SERVICE) as WindowManager
                   prefs = Prefs.get(this)
                   prefs.registerOnSharedPreferenceChangeListener(this)
@@ -1368,7 +1274,6 @@ jobs:
                       elevation = dp(12f).toFloat()
                   }
 
-                  // Header row
                   val header = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
                       gravity = Gravity.CENTER_VERTICAL
@@ -1396,7 +1301,6 @@ jobs:
                   header.addView(settingsBtn)
                   card.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10f) })
 
-                  // Search bar
                   val search = EditText(this).apply {
                       hint = "Search apps..."
                       isSingleLine = true
@@ -1408,7 +1312,6 @@ jobs:
                   }
                   card.addView(search, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10f) })
 
-                  // Apps Grid
                   val adapter = object : BaseAdapter() {
                       override fun getCount() = shownApps.size
                       override fun getItem(pos: Int) = shownApps[pos]
@@ -1466,11 +1369,7 @@ jobs:
                       setOnItemClickListener { _, _, i, _ ->
                           val r = shownApps[i]
                           closePane()
-                          FreeformLauncher.launch(
-                              this@FloatService,
-                              r.activityInfo.packageName,
-                              r.activityInfo.name
-                          )
+                          launchFloating(r)
                       }
                   }
 
@@ -1487,7 +1386,6 @@ jobs:
                       card.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
                   }
 
-                  // Quick System Actions Bar
                   val actionsRow = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
                       setPadding(0, dp(10f), 0, 0)
@@ -1561,9 +1459,206 @@ jobs:
                   panelView = null
               }
 
+              private fun launchFloating(r: ResolveInfo) {
+                  if (!Settings.canDrawOverlays(this)) {
+                      toast("Allow 'Display over other apps' in Pane")
+                      return
+                  }
+                  if (!MainActivity.isShizukuReady()) {
+                      toast("Start Shizuku and allow Pane")
+                      return
+                  }
+                  if (wins.size >= 2) {
+                      toast("Close a floating window first")
+                      return
+                  }
+                  try {
+                      if (inputMgr == null) {
+                          inputMgr = Class.forName("android.hardware.input.IInputManager\$Stub")
+                              .getMethod("asInterface", IBinder::class.java)
+                              .invoke(null, ShizukuBinderWrapper(SystemServiceHelper.getSystemService("input")))
+                          injectMethod = inputMgr?.javaClass?.getMethod(
+                              "injectInputEvent",
+                              InputEvent::class.java,
+                              Int::class.javaPrimitiveType
+                          )
+                      }
+                      wins.add(Win("${r.activityInfo.packageName}/${r.activityInfo.name}"))
+                  } catch (e: Exception) {
+                      toast("Couldn't open: ${e.message}")
+                  }
+              }
+
+              private fun shell(cmd: String) {
+                  try {
+                      val m = Shizuku::class.java.getDeclaredMethod(
+                          "newProcess",
+                          Array<String>::class.java,
+                          Array<String>::class.java,
+                          String::class.java
+                      )
+                      m.isAccessible = true
+                      m.invoke(null, arrayOf("sh", "-c", cmd), null, null)
+                  } catch (_: Exception) {
+                      toast("Shizuku shell error")
+                  }
+              }
+
+              inner class Win(private val component: String) : SurfaceHolder.Callback {
+                  private val root = LinearLayout(this@FloatService)
+                  private val lp: WindowManager.LayoutParams
+                  private val dpi = (resources.displayMetrics.densityDpi * 0.7f).toInt()
+                  private var display: VirtualDisplay? = null
+                  private var sw = 0
+                  private var sh = 0
+                  private val resizeRun = Runnable { display?.resize(sw, sh, dpi) }
+
+                  init {
+                      val W = resources.displayMetrics.widthPixels
+                      val H = resources.displayMetrics.heightPixels
+                      val winSize = prefs.getInt(Prefs.KEY_WIN_SIZE, 1)
+                      val (wRatio, hRatio) = when (winSize) {
+                          0 -> 0.62f to 0.48f
+                          2 -> 0.86f to 0.68f
+                          else -> 0.74f to 0.56f
+                      }
+
+                      lp = WindowManager.LayoutParams(
+                          (W * wRatio).toInt(),
+                          (H * hRatio).toInt(),
+                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                          PixelFormat.TRANSLUCENT
+                      ).apply {
+                          gravity = Gravity.TOP or Gravity.LEFT
+                          x = ((W - width) / 2) + wins.size * dp(18f)
+                          y = (H * 0.14f).toInt() + wins.size * dp(26f)
+                      }
+
+                      root.orientation = LinearLayout.VERTICAL
+                      root.background = shape(0xFF14141C.toInt(), 20f, 0x33FFFFFF, 1f)
+                      root.setPadding(dp(4f), dp(8f), dp(4f), 0)
+                      root.elevation = dp(10f).toFloat()
+
+                      val surface = SurfaceView(this@FloatService)
+                      surface.holder.addCallback(this)
+                      surface.setOnTouchListener { _, e -> touch(e); true }
+                      root.addView(surface, LinearLayout.LayoutParams(-1, 0, 1f))
+
+                      val bar = LinearLayout(this@FloatService)
+                      fun btn(txt: String, sz: Float, col: Int = Color.WHITE) = TextView(this@FloatService).apply {
+                          text = txt
+                          textSize = sz
+                          setTextColor(col)
+                          gravity = Gravity.CENTER
+                      }
+
+                      val back = btn("‹", 26f)
+                      val grip = btn("━━━", 13f, 0xFF8B8B95.toInt())
+                      val exit = btn("✕", 17f)
+                      val resizeBtn = btn("⤡", 19f)
+
+                      bar.addView(back, LinearLayout.LayoutParams(dp(46f), -1))
+                      bar.addView(grip, LinearLayout.LayoutParams(0, -1, 1f))
+                      bar.addView(exit, LinearLayout.LayoutParams(dp(46f), -1))
+                      bar.addView(resizeBtn, LinearLayout.LayoutParams(dp(46f), -1))
+                      root.addView(bar, -1, dp(44f))
+
+                      back.setOnClickListener {
+                          display?.let { shell("input -d ${it.display.displayId} keyevent 4") }
+                      }
+                      exit.setOnClickListener { destroy() }
+
+                      grip.setOnTouchListener(object : View.OnTouchListener {
+                          var sx = 0f; var sy = 0f; var ox = 0; var oy = 0
+                          override fun onTouch(v: View, e: MotionEvent): Boolean {
+                              when (e.action) {
+                                  MotionEvent.ACTION_DOWN -> {
+                                      sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y
+                                  }
+                                  MotionEvent.ACTION_MOVE -> {
+                                      lp.x = ox + (e.rawX - sx).toInt()
+                                      lp.y = oy + (e.rawY - sy).toInt()
+                                      wm.updateViewLayout(root, lp)
+                                  }
+                              }
+                              return true
+                          }
+                      })
+
+                      resizeBtn.setOnTouchListener(object : View.OnTouchListener {
+                          var sx = 0f; var sy = 0f; var ow = 0; var oh = 0
+                          override fun onTouch(v: View, e: MotionEvent): Boolean {
+                              when (e.action) {
+                                  MotionEvent.ACTION_DOWN -> {
+                                      sx = e.rawX; sy = e.rawY; ow = lp.width; oh = lp.height
+                                  }
+                                  MotionEvent.ACTION_MOVE -> {
+                                      lp.width = maxOf(dp(200f), ow + (e.rawX - sx).toInt())
+                                      lp.height = maxOf(dp(260f), oh + (e.rawY - sy).toInt())
+                                      wm.updateViewLayout(root, lp)
+                                  }
+                              }
+                              return true
+                          }
+                      })
+
+                      wm.addView(root, lp)
+                  }
+
+                  override fun surfaceCreated(holder: SurfaceHolder) {}
+
+                  override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
+                      sw = w; sh = h
+                      if (display == null) {
+                          val dm = getSystemService(DISPLAY_SERVICE) as DisplayManager
+                          display = dm.createVirtualDisplay("pane", w, h, dpi, holder.surface, 1 or 8 or 256)
+                          display?.let {
+                              shell("am start --display ${it.display.displayId} -f 0x18000000 -n '$component'")
+                          }
+                      } else {
+                          display?.setSurface(holder.surface)
+                          mainHandler.removeCallbacks(resizeRun)
+                          mainHandler.postDelayed(resizeRun, 150)
+                      }
+                  }
+
+                  override fun surfaceDestroyed(holder: SurfaceHolder) {
+                      display?.setSurface(null)
+                  }
+
+                  private fun touch(e: MotionEvent) {
+                      val d = display ?: return
+                      val n = e.pointerCount
+                      val pp = Array(n) { MotionEvent.PointerProperties().also { p -> e.getPointerProperties(it, p) } }
+                      val pc = Array(n) { MotionEvent.PointerCoords().also { c -> e.getPointerCoords(it, c) } }
+                      val copy = MotionEvent.obtain(
+                          e.downTime, e.eventTime, e.action, n, pp, pc,
+                          0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
+                      )
+                      try {
+                          MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+                              .invoke(copy, d.display.displayId)
+                          injectMethod?.invoke(inputMgr, copy, 0)
+                      } catch (_: Exception) {
+                          toast("Touch injection failed")
+                      } finally {
+                          copy.recycle()
+                      }
+                  }
+
+                  fun destroy() {
+                      wm.removeView(root)
+                      display?.release()
+                      display = null
+                      wins.remove(this)
+                  }
+              }
+
               override fun onDestroy() {
                   prefs.unregisterOnSharedPreferenceChangeListener(this)
                   closePane()
+                  wins.toList().forEach { it.destroy() }
                   handleContainer?.let { wm.removeView(it) }
                   handleContainer = null
                   super.onDestroy()
