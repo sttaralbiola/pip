@@ -752,7 +752,7 @@ jobs:
            */
           final class Handle extends View {
             interface Cb {
-              void open();
+              void open(boolean swipe);
               void grab();
               void drag(int dy);
               void drop();
@@ -854,7 +854,7 @@ jobs:
                       swiped = true;
                       removeCallbacks(hold);
                       buzz();
-                      if (cb != null) cb.open();
+                      if (cb != null) cb.open(true);
                     } else if (Math.abs(dx) > slop || Math.abs(dy) > slop) {
                       removeCallbacks(hold);
                     }
@@ -873,7 +873,7 @@ jobs:
                     invalidate();
                   } else if (up && !swiped && tapOk && Math.abs(dx) <= slop * 2 && Math.abs(dy) <= slop * 2) {
                     buzz();
-                    if (cb != null) cb.open();
+                    if (cb != null) cb.open(false);
                   }
                   removeCallbacks(dim);
                   postDelayed(dim, 2400);
@@ -1580,6 +1580,7 @@ jobs:
               addRow(c, rowSl("Thickness", "thick", 3, 16, " dp"));
               addRow(c, rowSl("Touch area", "touch", 20, 56, " dp"));
               addRow(c, rowSl("Position", "pos", 10, 90, "%"));
+              addRow(c, rowSl("Distance from edge", "gap", 0, 40, " dp"));
               addRow(c, rowSl("Opacity", "alpha", 20, 100, "%"));
               LinearLayout cr = Ui.lin(this, true);
               cr.setPadding(0, dp(12), 0, dp(12));
@@ -1595,7 +1596,9 @@ jobs:
               addRow(c2, rowSeg("Open with", new String[]{"Tap", "Swipe in", "Both"}, "gesture", 0));
               addRow(c2, rowSw("Fade when idle", "Dims the bar after a moment", "fade"));
               addRow(c2, rowSw("Haptics", "A light tick when you touch the bar", "haptic"));
-              note(c2, "Tip: touch and hold the bar, then drag up or down to move it.");
+              note(c2, "Tip: touch and hold the bar, then drag up or down to move it. "
+                  + "With gesture navigation, a swipe that starts at the very edge is taken by Android as Back. "
+                  + "Tap the bar, or raise Distance from edge before using Swipe in.");
               return sv;
             }
 
@@ -1966,7 +1969,8 @@ jobs:
               D.put("hcolor", 0);        // handle color index
               D.put("fade", 1);          // dim handle when idle
               D.put("haptic", 1);
-              D.put("gesture", 2);       // 0 tap, 1 swipe, 2 both
+              D.put("gesture", 0);       // 0 tap, 1 swipe, 2 both
+              D.put("gap", 0);           // distance of the handle from the screen edge, dp
               D.put("cols", 4);
               D.put("iconsz", 52);
               D.put("labels", 1);
@@ -2156,7 +2160,7 @@ jobs:
               hlp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
               hlp.setTitle("PaneHandle");
               handle.cb = new Handle.Cb() {
-                @Override public void open() { openPane(); }
+                @Override public void open(boolean swipe) { openPane(swipe ? 1400 : 500); }
 
                 @Override public void grab() { dragging = true; dragStart = hlp.y; }
 
@@ -2191,7 +2195,7 @@ jobs:
               String a = i == null ? null : i.getAction();
               if (A_OPEN.equals(a)) {
                 if (snoozed) { h.removeCallbacks(resumeR); resume(); }
-                openPane();
+                openPane(0);
               } else if (A_SNOOZE.equals(a)) {
                 snooze(60);
               } else if (A_RESUME.equals(a)) {
@@ -2236,7 +2240,7 @@ jobs:
               hlp.width = Math.max(Ui.dp(P.i("touch")), thick + Ui.dp(10));
               hlp.height = Math.min(sc.y, len + 2 * pad);
               hlp.gravity = Gravity.TOP | (side == 1 ? Gravity.RIGHT : Gravity.LEFT);
-              hlp.x = 0;
+              hlp.x = Ui.dp(P.i("gap"));
               int center = (int) (sc.y * P.i("pos") / 100f);
               hlp.y = Math.max(0, Math.min(sc.y - hlp.height, center - hlp.height / 2));
               handle.config(side, thick, Ui.hcolor(), P.i("alpha"), P.on("haptic"), P.i("gesture"), P.on("fade"));
@@ -2272,11 +2276,12 @@ jobs:
             }
 
             // ---- pane --------------------------------------------------------------------
-            void openPane() {
+            /** guardMs: how long the pane ignores Back, so the system edge-swipe Back cannot close it straight away. */
+            void openPane(long guardMs) {
               if (pane == null) pane = new PaneUi(this);
               if (pane.isShown()) return;
               if (added) handle.setVisibility(View.INVISIBLE);
-              pane.show();
+              pane.show(guardMs);
             }
 
             void paneClosed() {
@@ -2448,6 +2453,7 @@ jobs:
           import android.graphics.drawable.GradientDrawable;
           import android.media.AudioManager;
           import android.os.Build;
+          import android.os.SystemClock;
           import android.text.Editable;
           import android.text.TextUtils;
           import android.text.TextWatcher;
@@ -2493,6 +2499,7 @@ jobs:
             String query = "";
             int iconPx, cols, side;
             boolean labels;
+            long guardUntil;
 
             PaneUi(PaneService s) {
               this.s = s;
@@ -2504,8 +2511,9 @@ jobs:
             int dp(float v) { return Ui.dp(v); }
 
             // ---- show / hide ------------------------------------------------------------------
-            void show() {
+            void show(long guardMs) {
               if (showing) return;
+              guardUntil = SystemClock.uptimeMillis() + guardMs;
               Ui.apply(s);
               showing = true;
               hiding = false;
@@ -2523,6 +2531,7 @@ jobs:
               root = new FrameLayout(s) {
                 @Override public boolean dispatchKeyEvent(KeyEvent e) {
                   if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
+                  if (SystemClock.uptimeMillis() < guardUntil) return true;
                   if (e.getAction() == KeyEvent.ACTION_UP) {
                     if (menuLayer != null && menuLayer.getChildCount() > 0) closeMenu();
                     else hide(false);
@@ -2551,6 +2560,7 @@ jobs:
               cardF.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
               cardF.setClipToOutline(true);
               cardF.setElevation(dp(18));
+              cardF.setClickable(true);
               LinearLayout card = Ui.lin(s, true);
               cardF.addView(card, new FrameLayout.LayoutParams(-1, -1));
               menuLayer = new FrameLayout(s);
@@ -3181,7 +3191,7 @@ jobs:
                 float len = ph * P.i("len") / 100f;
                 float cy = y0 + ph * P.i("pos") / 100f;
                 float top = Math.max(y0 + 6 * k, Math.min(y0 + ph - len - 6 * k, cy - len / 2f));
-                float edge = 2 * k;
+                float edge = (2 + P.i("gap")) * k;
                 float x1 = side == 1 ? x0 + pw - edge : x0 + edge + t, xa = x1 - t;
                 int col = Ui.hcolor();
                 p.setShader(new LinearGradient(0, top, 0, top + len, new int[]{Ui.al(col, 120), col, col, Ui.al(col, 120)}, new float[]{0f, .22f, .78f, 1f}, Shader.TileMode.CLAMP));
